@@ -871,8 +871,8 @@ def slack_ownership(handle, category):
         if operation != 'insert':
             raise ValueError('ownership must only add message content')
         additions.append('\n'.join(owned[first:last]))
-    if len(additions) != 2 or '\n' in additions[0] or not additions[0].endswith('@' + handle):
-        raise ValueError('ownership requires one mention handle line and a mapping footer')
+    if len(additions) != 2 or not additions[0].endswith('`@' + handle + '`'):
+        raise ValueError('ownership requires one inline-code handle line and a mapping footer')
     if len(plain[0]) > 2999 or len(additions[0]) > 2999 or len(additions[1]) > 3000:
         raise ValueError('ownership presentation exceeds Slack block limits')
     return plain[0], additions[0], additions[1]

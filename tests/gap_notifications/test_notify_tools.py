@@ -630,7 +630,7 @@ class SlackNotifierTests(unittest.TestCase):
             with self.subTest(channel=channel):
                 with patch("requests.Session") as factory:
                     with self.assertRaises((TypeError, ValueError)):
-                        SlackNotifier("xoxb-secret-token", channel)
+                        SlackNotifier("test-slack-bot-token", channel)
                     factory.assert_not_called()
 
     # The facade must initialize one public session and reuse it without ambient discovery.
@@ -1289,10 +1289,11 @@ def test_slack_failure_tags_build_guardian_and_component_team():
         owning_team="api-team",
     )
     assert "*Build guardian:* @openshift-ai-devops-build-guardian" in text
-    assert "*Owning team:* @api-team" in text
+    assert "*Owning team:* `@api-team`" in text
 
-    _, owner_line, mappings = slack_ownership("api-team", "build")
-    assert owner_line == "*Owning team:* @api-team"
+    _, owner_text, mappings = slack_ownership("api-team", "build")
+    assert "*Build guardian:* @openshift-ai-devops-build-guardian" in owner_text
+    assert "*Owning team:* `@api-team`" in owner_text
     assert "Slack teams" in mappings
 
 
