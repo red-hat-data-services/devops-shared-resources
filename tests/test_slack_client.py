@@ -38,7 +38,7 @@ class SlackClientTests(unittest.TestCase):
                 FakeResponse({"ok": True, "channel": "C222", "ts": "1700000000.222"}),
             ]
         )
-        client = SlackClient("xoxb-reusable-token", session=session, timeout=11)
+        client = SlackClient("test-reusable-token", session=session, timeout=11)
 
         self.assertNotIn("token", repr(client))
         first = client.post_message("C111", "hello")
@@ -50,7 +50,7 @@ class SlackClientTests(unittest.TestCase):
 
     # Invalid channels or message text must fail without sending a request.
     def test_post_message_rejects_invalid_channel_or_text(self):
-        client = SlackClient("xoxb-reusable-token", session=FakeSession(response=FakeResponse({"ok": True, "channel": "C321", "ts": "1.2"})))
+        client = SlackClient("test-reusable-token", session=FakeSession(response=FakeResponse({"ok": True, "channel": "C321", "ts": "1.2"})))
         with self.assertRaises(ValueError):
             client.post_message("", "hello")
         with self.assertRaises(ValueError):
@@ -62,7 +62,7 @@ class SlackClientTests(unittest.TestCase):
         with patch("requests.Session") as factory:
             session = SimpleNamespace(post=Mock(return_value=FakeResponse({"ok": True, "channel": "C321", "ts": "1.2"})))
             factory.return_value = session
-            client = SlackClient("xoxb-reusable-token")
+            client = SlackClient("test-reusable-token")
             session.post.assert_not_called()
             receipt = client.post_message("C321", "hello")
 

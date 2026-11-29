@@ -157,9 +157,16 @@ class OwnershipPolicy:
                 if len(summary) + len(component) + 2 <= 3000:
                     summary, body = summary + "\n" + component, remaining
             # Full-width sections avoid long names squeezing the ownership label.
-            # Explicit newlines also separate sections when their text is copied.
+            # Explicit newlines also separate sections when copied.
             blocks.append({"type": "section", "text": {
                 "type": "mrkdwn", "text": (summary or fallback) + "\n", "verbatim": True}})
+            # Strip guardian from body — it is already included in owner_text
+            # since the template guards the guardian line on owning_team.
+            if body.startswith("*Build guardian:* "):
+                _, _, body = body.partition("\n")
+            # owner_text from slack_ownership includes both guardian and
+            # backtick-wrapped owning team. verbatim: True keeps handles as
+            # inline-code, disabling @-mention resolution.
             blocks.append({"type": "section", "text": {
                 "type": "mrkdwn", "text": owner_text + "\n", "verbatim": True}})
             text = body
