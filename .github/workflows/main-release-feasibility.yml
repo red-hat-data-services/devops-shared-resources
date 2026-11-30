@@ -60,7 +60,7 @@ jobs:
             --with-requirements shared-resources/requirements.txt \
             python shared-resources/scripts/prepare_main_release_dry_run_inputs.py \
             "$COMPONENT_REPOSITORY" \
-            infra/src/config/main-release-source-map.yaml \
+            infra/src/config/stable-release-source-map.yaml \
             infra/src/config/releases.yaml
 
   main-release-feasibility:
