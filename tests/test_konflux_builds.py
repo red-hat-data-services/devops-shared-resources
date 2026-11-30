@@ -902,10 +902,17 @@ def test_retry_refresh_recomputes_batch_hold_before_posting_child_greens(
     from tests.test_gap_pr_monitor import FakeUpdater, _gate
     urls = ["https://github.com/acme/one/pull/1", "https://github.com/acme/two/pull/2"]
     path = tmp_path / "state.json"
-    path.write_text(json.dumps({"pull-requests": [
-        {"repo": repo, "pr-url": url, "pr-status": "new", "builds": []}
-        for repo, url in zip(("one", "two"), urls)
-    ]}))
+    path.write_text(json.dumps({
+        "promotion-gates": [
+            {"id": "component-builds", "required": True, "status": "pending"},
+            {"id": "early-gate-build", "required": True, "status": "pending"},
+            {"id": "early-gate-test", "required": True, "status": "pending"},
+        ],
+        "pull-requests": [
+            {"repo": repo, "pr-url": url, "pr-status": "new", "builds": []}
+            for repo, url in zip(("one", "two"), urls)
+        ],
+    }))
     calls = {url: 0 for url in urls}
     def decide(url, **kwargs):
         index = urls.index(url)

@@ -197,12 +197,21 @@ def mark_eg_test_skipped_after_build_failure(payload: dict[str, Any]) -> bool:
 
 
 def children_ready_for_success_status(payload: dict[str, Any]) -> bool:
-    """Approve children only after the batch and Early Gate build/tests pass."""
+    """Approve children only after the batch and Early Gate build/tests pass.
+
+    When neither EG gate is marked ``required``, component-builds success alone
+    is sufficient (the EG pair result is informational).
+    """
     if retired_outcome(payload):
         return False
     ensure_promotion_gates(payload)
-    return (get_gate_status(payload, GATE_COMPONENT_BUILDS) == GATE_STATUS_SUCCESS
-            and early_gate_pair_overall(payload) == GATE_STATUS_SUCCESS)
+    if get_gate_status(payload, GATE_COMPONENT_BUILDS) != GATE_STATUS_SUCCESS:
+        return False
+    # When neither EG gate is required, component-builds success is sufficient.
+    if (not get_gate_required(payload, GATE_EARLY_GATE_BUILD)
+            and not get_gate_required(payload, GATE_EARLY_GATE_TEST)):
+        return True
+    return early_gate_pair_overall(payload) == GATE_STATUS_SUCCESS
 
 
 def should_trigger_early_gate(payload: dict[str, Any]) -> bool:
@@ -344,6 +353,7 @@ def derive_legacy_overall_status(payload: dict[str, Any]) -> str | None:
 
     - builds pending → None
     - builds failure → failure
+    - builds success + EG not required → success (EG is informational)
     - builds success + EG concluded → success|failure from EG pair
     - builds success + EG incomplete → early-gate-triggered
     """
@@ -353,6 +363,10 @@ def derive_legacy_overall_status(payload: dict[str, Any]) -> str | None:
         return None
     if builds == GATE_STATUS_FAILURE:
         return LEGACY_OVERALL_FAILURE
+    # When neither EG gate is required, component-builds success is sufficient.
+    if (not get_gate_required(payload, GATE_EARLY_GATE_BUILD)
+            and not get_gate_required(payload, GATE_EARLY_GATE_TEST)):
+        return LEGACY_OVERALL_SUCCESS
     pair = early_gate_pair_overall(payload)
     if pair == GATE_STATUS_SUCCESS:
         return LEGACY_OVERALL_SUCCESS

@@ -605,25 +605,33 @@ def _build_check(
     }
 
 
-def _state(tmp_path: Path, *, builds: list[dict[str, str]] | None = None) -> Path:
+def _state(
+    tmp_path: Path,
+    *,
+    builds: list[dict[str, str]] | None = None,
+    eg_required: bool = False,
+) -> Path:
     path = tmp_path / "state.json"
-    path.write_text(
-        json.dumps(
+    state: dict[str, Any] = {
+        "pull-requests": [
             {
-                "pull-requests": [
-                    {
-                        "repo": "eval-hub",
-                        "pr-url": URL,
-                        "pr-status": "new",
-                        "builds": builds
-                        if builds is not None
-                        else [{"component": "existing", "image": "quay.io/example/existing:1"}],
-                    }
-                ]
-            },
-            indent=2,
-        )
-        + "\n",
+                "repo": "eval-hub",
+                "pr-url": URL,
+                "pr-status": "new",
+                "builds": builds
+                if builds is not None
+                else [{"component": "existing", "image": "quay.io/example/existing:1"}],
+            }
+        ]
+    }
+    if eg_required:
+        state["promotion-gates"] = [
+            {"id": "component-builds", "required": True, "status": "pending"},
+            {"id": "early-gate-build", "required": True, "status": "pending"},
+            {"id": "early-gate-test", "required": True, "status": "pending"},
+        ]
+    path.write_text(
+        json.dumps(state, indent=2) + "\n",
         encoding="utf-8",
     )
     return path
@@ -729,7 +737,7 @@ def test_all_current_checks_pass_and_preserve_image_uri(tmp_path: Path) -> None:
             },
         ]
     )
-    path = _state(tmp_path)
+    path = _state(tmp_path, eg_required=True)
     result, updater = _run(path, github)
     assert result.success_urls == [URL]
     assert result.overall_status == "early-gate-triggered"
@@ -756,7 +764,7 @@ def test_bare_feasibility_job_names_pass(tmp_path: Path) -> None:
         _build_check("odh-eval-hub-on-pull-request-65317"),
         *_feasibility_success_payloads(bare=True),
     ]
-    path = _state(tmp_path, builds=[])
+    path = _state(tmp_path, builds=[], eg_required=True)
     result, updater = _run(path, github)
     assert result.success_urls == [URL]
     assert result.overall_status == "early-gate-triggered"
@@ -792,7 +800,7 @@ def test_unfinished_build_stays_pending_past_the_revision_deadline(tmp_path: Pat
         ),
         *_feasibility_success_payloads(),
     ]
-    path = _state(tmp_path, builds=[])
+    path = _state(tmp_path, builds=[], eg_required=True)
     result, updater = _run(path, github)
     assert result.pending_urls == [URL]
     assert result.build_failure_urls == []
@@ -907,7 +915,7 @@ def test_undiscovered_feasibility_workflow_stays_unresolved_until_jobs_are_known
         _build_check("odh-eval-hub-on-pull-request-65317"),
         _feasibility_success_payloads()[0],
     ]
-    path = _state(tmp_path, builds=[])
+    path = _state(tmp_path, builds=[], eg_required=True)
     result, updater = _run(path, github)
     assert result.success_urls == []
     assert result.pending_urls == [URL]
@@ -1048,7 +1056,7 @@ def test_no_build_change_still_requires_feasibility(tmp_path: Path) -> None:
     github.tekton = {"trainer.yaml": DOCS_SCOPED_PIPELINE}
     github.files = ["docs/guide.md"]
     github.check_runs = [*_feasibility_success_payloads()]
-    path = _state(tmp_path, builds=[])
+    path = _state(tmp_path, builds=[], eg_required=True)
     result, updater = _run(path, github)
     assert result.success_urls == [URL]
     assert result.overall_status == "early-gate-triggered"
@@ -1423,7 +1431,7 @@ def test_current_head_is_published_and_an_unchanged_status_is_skipped(tmp_path: 
             )
         return _Cmd()
 
-    path = _state(tmp_path, builds=[])
+    path = _state(tmp_path, builds=[], eg_required=True)
     first = run_monitor(
         path,
         updater_factory=_status_updater_factory(updater_runner),

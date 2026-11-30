@@ -190,7 +190,13 @@ HEADLINE_ONLY_PASSED = """\
 """
 
 
-def _state(tmp_path: Path, *, overall: str | None, trigger: str = "gap-egtest01") -> Path:
+def _state(
+    tmp_path: Path,
+    *,
+    overall: str | None,
+    trigger: str = "gap-egtest01",
+    eg_required: bool = False,
+) -> Path:
     folder = tmp_path / "GAP Leaders" / f"2026-10-29_{trigger}"
     folder.mkdir(parents=True)
     payload: dict[str, Any] = {
@@ -206,6 +212,12 @@ def _state(tmp_path: Path, *, overall: str | None, trigger: str = "gap-egtest01"
     }
     if overall is not None:
         payload["overall-status"] = overall
+    if eg_required:
+        payload["promotion-gates"] = [
+            {"id": "component-builds", "required": True, "status": "pending"},
+            {"id": "early-gate-build", "required": True, "status": "pending"},
+            {"id": "early-gate-test", "required": True, "status": "pending"},
+        ]
     path = folder / "state.json"
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     return path
@@ -387,9 +399,9 @@ def test_select_latest_tie_break_by_id() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _eg_ready_payload() -> dict:
+def _eg_ready_payload(*, eg_required: bool = False) -> dict:
     """Stage-1 handoff: builds passed; EG gates still pending."""
-    return {
+    p: dict[str, Any] = {
         "overall-status": "early-gate-triggered",
         "pull-requests": [
             {
@@ -399,6 +411,13 @@ def _eg_ready_payload() -> dict:
             }
         ],
     }
+    if eg_required:
+        p["promotion-gates"] = [
+            {"id": "component-builds", "required": True, "status": "pending"},
+            {"id": "early-gate-build", "required": True, "status": "pending"},
+            {"id": "early-gate-test", "required": True, "status": "pending"},
+        ]
+    return p
 
 
 def test_decide_noop_when_eg_already_terminal() -> None:
@@ -431,7 +450,7 @@ def test_decide_noop_when_legacy_overall_success_migrated() -> None:
 
 def test_decide_concludes_when_eg_build_failed_without_test() -> None:
     """EG build failure ⇒ do not wait for a test job that never starts."""
-    payload = _eg_ready_payload()
+    payload = _eg_ready_payload(eg_required=True)
     overall, reason, snap = eg.decide_overall_from_comments(
         comments=[_bot_comment(FAILED_BARE_MARKER, cid=9)],
         payload=payload,
@@ -468,7 +487,7 @@ def test_decide_waits_until_test_when_build_passed() -> None:
 
 
 def test_decide_applies_when_build_and_test_failed() -> None:
-    payload = _eg_ready_payload()
+    payload = _eg_ready_payload(eg_required=True)
     overall, reason, snap = eg.decide_overall_from_comments(
         comments=[
             _bot_comment(FAILED_BARE_MARKER, cid=9),
@@ -491,7 +510,7 @@ def test_decide_prefers_newer_build_failure_over_older_success() -> None:
     ]
     overall, _, snap = eg.decide_overall_from_comments(
         comments=comments,
-        payload=_eg_ready_payload(),
+        payload=_eg_ready_payload(eg_required=True),
     )
     assert overall == "failure"
     assert snap["early-gate-build"] == "failure"
@@ -519,7 +538,7 @@ def test_decide_can_use_labels_when_comments_missing() -> None:
             "early-gate-build-successful",
             "early-gate-tests-failed",
         ],
-        payload=_eg_ready_payload(),
+        payload=_eg_ready_payload(eg_required=True),
     )
     assert overall == "failure"
     assert "EG concluded" in reason
@@ -792,7 +811,7 @@ def test_labels_do_not_fall_back_without_current_commit_result(
 def test_run_applies_failure_without_publish(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _state(tmp_path, overall="early-gate-triggered")
+    _state(tmp_path, overall="early-gate-triggered", eg_required=True)
 
     monkeypatch.setattr(
         eg,
@@ -843,7 +862,7 @@ def test_run_reconciles_latest_when_older_success_and_newer_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Simulates delayed/retry wake-up after a newer failure was posted."""
-    _state(tmp_path, overall="early-gate-triggered")
+    _state(tmp_path, overall="early-gate-triggered", eg_required=True)
     monkeypatch.setattr(
         eg,
         "list_leader_pr_comments",
@@ -1085,6 +1104,11 @@ def test_run_publish_eg_failure_fails_build_ok_children(
     folder.mkdir(parents=True)
     payload = {
         "overall-status": "early-gate-triggered",
+        "promotion-gates": [
+            {"id": "component-builds", "required": True, "status": "pending"},
+            {"id": "early-gate-build", "required": True, "status": "pending"},
+            {"id": "early-gate-test", "required": True, "status": "pending"},
+        ],
         "pull-requests": [
             {
                 "repo": "ok",
@@ -1254,3 +1278,185 @@ def test_failed_eg_can_recover_after_a_successful_rerun():
     )
     assert outcome == "success"
     assert eg.derive_legacy_overall_status(payload) == "success"
+
+
+# ---------------------------------------------------------------------------
+# Bug #2: decide_overall_from_comments respects required flag
+# ---------------------------------------------------------------------------
+
+
+def test_decide_overall_success_when_eg_fails_but_not_required() -> None:
+    """EG pair failure should not block overall when neither gate is required."""
+    payload = _eg_ready_payload()
+    overall, reason, snap = eg.decide_overall_from_comments(
+        comments=[
+            _bot_comment(FAILED_BARE_MARKER, cid=9),
+            _bot_comment(TESTS_FAILED, cid=10),
+        ],
+        payload=payload,
+    )
+    # Neither EG gate is required (default), so overall should be success.
+    assert overall == "success"
+    assert "EG concluded" in reason
+    assert snap["early-gate-build"] == "failure"
+    assert snap["early-gate-test"] == "failure"
+
+
+def test_decide_overall_failure_when_eg_required_and_fails() -> None:
+    """When EG gates are required, failure must block overall."""
+    payload = _eg_ready_payload()
+    from lib.gap_promotion_gates import set_gate_required
+    eg.ensure_promotion_gates(payload)
+    set_gate_required(payload, "early-gate-build", True)
+    overall, reason, snap = eg.decide_overall_from_comments(
+        comments=[
+            _bot_comment(FAILED_BARE_MARKER, cid=9),
+            _bot_comment(TESTS_FAILED, cid=10),
+        ],
+        payload=payload,
+    )
+    assert overall == "failure"
+    assert "EG concluded" in reason
+
+
+# ---------------------------------------------------------------------------
+# Bug #1: evidence_commit fallback for manual /early-gate-build retrigger
+# ---------------------------------------------------------------------------
+
+
+def test_evidence_commit_fallback_finds_newer_success(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When trigger_commit differs from leader HEAD, a newer unscoped success wins."""
+    trigger_commit = "a" * 40
+    leader_commit = DEFAULT_TEST_LEADER_COMMIT  # "d" * 40
+    folder = tmp_path / "GAP Leaders" / "2026-10-29_gap-egtest01"
+    folder.mkdir(parents=True)
+    payload: dict[str, Any] = {
+        "pull-requests": [
+            {
+                "repo": "kserve-branch",
+                "head-sha": "b" * 40,
+                "pr-url": "https://github.com/example/kserve-branch/pull/1",
+                "pr-status": "success",
+                "builds": [],
+            }
+        ],
+        "overall-status": "early-gate-triggered",
+        "promotion-gates": [
+            {"id": "component-builds", "required": True, "status": "pending"},
+            {"id": "early-gate-build", "required": True, "status": "pending"},
+            {"id": "early-gate-test", "required": True, "status": "pending"},
+        ],
+        # Simulate: batch unchanged, but trigger_commit is stale.
+        "early-gate-triggered-commit": trigger_commit,
+        "early-gate-triggered-batch": "batch-id-1",
+    }
+    # Set child batch to match trigger batch.
+    monkeypatch.setattr(
+        eg.gpm, "child_batch_identity", lambda p: "batch-id-1"
+    )
+    path = folder / "state.json"
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+    # Old failure scoped to trigger_commit, newer success on a DIFFERENT commit.
+    new_commit = "c" * 40
+    comments = [
+        _bot_comment(
+            FAILED_BARE_MARKER, cid=10,
+            created="2026-10-28T00:00:00Z", leader_commit=trigger_commit,
+        ),
+        _bot_comment(
+            TESTS_FAILED, cid=11,
+            created="2026-10-28T01:00:00Z", leader_commit=trigger_commit,
+        ),
+        _bot_comment(
+            PASSED_BARE_MARKER, cid=20,
+            created="2026-10-29T00:00:00Z", leader_commit=new_commit,
+        ),
+        _bot_comment(
+            TESTS_PASSED, cid=21,
+            created="2026-10-29T01:00:00Z", leader_commit=new_commit,
+        ),
+    ]
+    monkeypatch.setattr(eg, "list_leader_pr_comments", lambda *a, **k: comments)
+
+    result = eg.run_early_gate_results(
+        repo_root=tmp_path,
+        leader_pr_url="https://github.com/acme/gap/pull/9",
+        trigger_id="gap-egtest01",
+        labels=[],
+        publish=False,
+    )
+    # Fallback should find the newer unscoped success and override the failure.
+    assert result.overall_status == "success"
+    assert result.applied is True
+    assert result.eg_build_status == "success"
+    assert result.eg_test_status == "success"
+
+
+def test_evidence_commit_fallback_no_upgrade_when_scoped_newer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fallback should not override when the scoped failure is newer than unscoped success."""
+    trigger_commit = "a" * 40
+    folder = tmp_path / "GAP Leaders" / "2026-10-29_gap-egtest01"
+    folder.mkdir(parents=True)
+    payload: dict[str, Any] = {
+        "pull-requests": [
+            {
+                "repo": "kserve-branch",
+                "head-sha": "b" * 40,
+                "pr-url": "https://github.com/example/kserve-branch/pull/1",
+                "pr-status": "success",
+                "builds": [],
+            }
+        ],
+        "overall-status": "early-gate-triggered",
+        "promotion-gates": [
+            {"id": "component-builds", "required": True, "status": "pending"},
+            {"id": "early-gate-build", "required": True, "status": "pending"},
+            {"id": "early-gate-test", "required": True, "status": "pending"},
+        ],
+        "early-gate-triggered-commit": trigger_commit,
+        "early-gate-triggered-batch": "batch-id-1",
+    }
+    monkeypatch.setattr(
+        eg.gpm, "child_batch_identity", lambda p: "batch-id-1"
+    )
+    path = folder / "state.json"
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+    old_commit = "c" * 40
+    comments = [
+        # Old success on a different commit.
+        _bot_comment(
+            PASSED_BARE_MARKER, cid=5,
+            created="2026-10-27T00:00:00Z", leader_commit=old_commit,
+        ),
+        _bot_comment(
+            TESTS_PASSED, cid=6,
+            created="2026-10-27T01:00:00Z", leader_commit=old_commit,
+        ),
+        # Newer failure on the trigger commit.
+        _bot_comment(
+            FAILED_BARE_MARKER, cid=10,
+            created="2026-10-29T00:00:00Z", leader_commit=trigger_commit,
+        ),
+        _bot_comment(
+            TESTS_FAILED, cid=11,
+            created="2026-10-29T01:00:00Z", leader_commit=trigger_commit,
+        ),
+    ]
+    monkeypatch.setattr(eg, "list_leader_pr_comments", lambda *a, **k: comments)
+
+    result = eg.run_early_gate_results(
+        repo_root=tmp_path,
+        leader_pr_url="https://github.com/acme/gap/pull/9",
+        trigger_id="gap-egtest01",
+        labels=[],
+        publish=False,
+    )
+    # The scoped failure (cid=10,11) is newer than the unscoped success (cid=5,6),
+    # so fallback should NOT override — the overall stays failure.
+    assert result.overall_status == "failure"

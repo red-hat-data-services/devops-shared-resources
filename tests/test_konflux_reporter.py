@@ -182,10 +182,16 @@ def test_build_receipt_survives_eg_result_and_history_snapshot(tmp_path, monkeyp
     folder = tmp_path / "GAP Leaders" / "2026-11-05_gap-audit"
     folder.mkdir(parents=True)
     path = folder / "state.json"
-    path.write_text(json.dumps({"overall-status": "early-gate-triggered", "pull-requests": [{
-        "repo": "foo", "pr-url": "https://github.com/acme/foo/pull/123",
-        "pr-status": "success", "builds": images, "build-observations": receipt,
-    }]}))
+    path.write_text(json.dumps({"overall-status": "early-gate-triggered",
+        "promotion-gates": [
+            {"id": "component-builds", "required": True, "status": "success"},
+            {"id": "early-gate-build", "required": True, "status": "pending"},
+            {"id": "early-gate-test", "required": True, "status": "pending"},
+        ],
+        "pull-requests": [{
+            "repo": "foo", "pr-url": "https://github.com/acme/foo/pull/123",
+            "pr-status": "success", "builds": images, "build-observations": receipt,
+        }]}))
     comment = PASSED_BARE_MARKER if outcome == "success" else FAILED_BARE_MARKER
     comments = [_bot_comment(comment)]
     if outcome == "success":

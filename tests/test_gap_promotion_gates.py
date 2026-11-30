@@ -103,13 +103,15 @@ def test_gate_status_from_labels_prefers_failed() -> None:
 
 
 def test_children_remain_blocked_after_eg_failure() -> None:
-    """A finished failure still blocks child approval."""
+    """A finished failure still blocks child approval when EG is required."""
     from lib.gap_promotion_gates import early_gate_concluded, waiting_for_early_gate
 
     payload: dict = {}
     assert children_ready_for_success_status(payload) is False
 
     set_gate_status(payload, GATE_COMPONENT_BUILDS, GATE_STATUS_SUCCESS)
+    set_gate_required(payload, GATE_EARLY_GATE_BUILD, True)
+    set_gate_required(payload, GATE_EARLY_GATE_TEST, True)
     assert should_trigger_early_gate(payload) is True
     assert waiting_for_early_gate(payload) is True
     assert children_ready_for_success_status(payload) is False
@@ -125,6 +127,8 @@ def test_children_blocked_on_eg_build_failure_without_test() -> None:
 
     payload: dict = {}
     set_gate_status(payload, GATE_COMPONENT_BUILDS, GATE_STATUS_SUCCESS)
+    set_gate_required(payload, GATE_EARLY_GATE_BUILD, True)
+    set_gate_required(payload, GATE_EARLY_GATE_TEST, True)
     set_gate_status(payload, GATE_EARLY_GATE_BUILD, GATE_STATUS_FAILURE)
     assert children_ready_for_success_status(payload) is False
     assert mark_eg_test_skipped_after_build_failure(payload) is False  # pair evaluation marked it skipped
@@ -252,6 +256,7 @@ def test_migrate_legacy_failure_with_eg_terminal_keeps_builds_success() -> None:
 
 
 def test_derive_legacy_overall_status_matrix() -> None:
+    # EG not required: component-builds success alone is sufficient.
     payload: dict = {}
     assert derive_legacy_overall_status(payload) is None
 
@@ -259,14 +264,22 @@ def test_derive_legacy_overall_status_matrix() -> None:
     assert derive_legacy_overall_status(payload) == "failure"
 
     set_gate_status(payload, GATE_COMPONENT_BUILDS, GATE_STATUS_SUCCESS)
-    assert derive_legacy_overall_status(payload) == "early-gate-triggered"
-
-    set_gate_status(payload, GATE_EARLY_GATE_BUILD, GATE_STATUS_SUCCESS)
-    set_gate_status(payload, GATE_EARLY_GATE_TEST, GATE_STATUS_SUCCESS)
+    # EG defaults to not required → success without waiting for EG.
     assert derive_legacy_overall_status(payload) == "success"
 
-    set_gate_status(payload, GATE_EARLY_GATE_TEST, GATE_STATUS_FAILURE)
-    assert derive_legacy_overall_status(payload) == "failure"
+    # EG required: must wait for EG pair result.
+    payload_req: dict = {}
+    set_gate_status(payload_req, GATE_COMPONENT_BUILDS, GATE_STATUS_SUCCESS)
+    set_gate_required(payload_req, GATE_EARLY_GATE_BUILD, True)
+    set_gate_required(payload_req, GATE_EARLY_GATE_TEST, True)
+    assert derive_legacy_overall_status(payload_req) == "early-gate-triggered"
+
+    set_gate_status(payload_req, GATE_EARLY_GATE_BUILD, GATE_STATUS_SUCCESS)
+    set_gate_status(payload_req, GATE_EARLY_GATE_TEST, GATE_STATUS_SUCCESS)
+    assert derive_legacy_overall_status(payload_req) == "success"
+
+    set_gate_status(payload_req, GATE_EARLY_GATE_TEST, GATE_STATUS_FAILURE)
+    assert derive_legacy_overall_status(payload_req) == "failure"
 
 
 def test_strip_legacy_overall_status() -> None:
@@ -274,6 +287,26 @@ def test_strip_legacy_overall_status() -> None:
     strip_legacy_overall_status(payload)
     assert "overall-status" not in payload
     assert payload["x"] == 1
+
+
+def test_children_ready_when_eg_not_required_and_failed() -> None:
+    """When neither EG gate is required, component-builds success alone suffices."""
+    payload: dict = {}
+    set_gate_status(payload, GATE_COMPONENT_BUILDS, GATE_STATUS_SUCCESS)
+    # EG gates default to required=False.
+    set_gate_status(payload, GATE_EARLY_GATE_BUILD, GATE_STATUS_FAILURE)
+    set_gate_status(payload, GATE_EARLY_GATE_TEST, GATE_STATUS_FAILURE)
+    assert get_gate_required(payload, GATE_EARLY_GATE_BUILD) is False
+    assert get_gate_required(payload, GATE_EARLY_GATE_TEST) is False
+    assert children_ready_for_success_status(payload) is True
+
+
+def test_children_ready_eg_not_required_pending() -> None:
+    """With EG not required and gates pending, children are still ready."""
+    payload: dict = {}
+    set_gate_status(payload, GATE_COMPONENT_BUILDS, GATE_STATUS_SUCCESS)
+    # EG gates default to required=False and pending.
+    assert children_ready_for_success_status(payload) is True
 
 
 def test_set_gate_status_rejects_invalid() -> None:

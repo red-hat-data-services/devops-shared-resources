@@ -53,6 +53,7 @@ from lib.gap_promotion_gates import (
     early_gate_pair_overall,
     ensure_promotion_gates,
     gate_status_from_labels,
+    get_gate_required,
     get_gate_status,
     mark_eg_test_skipped_after_build_failure,
     migrate_legacy_overall_status,
@@ -160,6 +161,7 @@ class EarlyGateCommentOutcome:
     created_at: str | None = None
     author: str | None = None
     gate: str = GATE_EARLY_GATE_BUILD
+    pr_commit: str | None = None
 
 
 @dataclass(frozen=True)
@@ -305,9 +307,9 @@ def select_latest_early_gate_outcome(
         if not is_trusted_early_gate_author(login, trusted=allowed):
             continue
         body = str(comment.get("body") or "")
+        commit_match = EARLY_GATE_COMMIT_RE.search(body)
         if leader_commit is not None:
-            match = EARLY_GATE_COMMIT_RE.search(body)
-            if match is None or match.group(1) != leader_commit:
+            if commit_match is None or commit_match.group(1) != leader_commit:
                 continue
         outcome = parse(body)
         if outcome is None:
@@ -329,6 +331,7 @@ def select_latest_early_gate_outcome(
                 or None,
                 author=login,
                 gate=gate,
+                pr_commit=commit_match.group(1) if commit_match else None,
             )
     return best
 
@@ -607,9 +610,14 @@ def decide_overall_from_comments(
 
     pair = early_gate_pair_overall(working)
     assert pair in {GATE_STATUS_SUCCESS, GATE_STATUS_FAILURE}
-    new_overall = (
-        OVERALL_STATUS_SUCCESS if pair == GATE_STATUS_SUCCESS else OVERALL_STATUS_FAILURE
-    )
+    if pair == GATE_STATUS_SUCCESS:
+        new_overall = OVERALL_STATUS_SUCCESS
+    elif (not get_gate_required(working, GATE_EARLY_GATE_BUILD)
+          and not get_gate_required(working, GATE_EARLY_GATE_TEST)):
+        # Neither EG gate is required — treat pair failure as informational.
+        new_overall = OVERALL_STATUS_SUCCESS
+    else:
+        new_overall = OVERALL_STATUS_FAILURE
     reason = (
         f"EG concluded "
         f"(build={snapshot[GATE_EARLY_GATE_BUILD]} via {build_src}; "
@@ -839,6 +847,56 @@ def run_early_gate_results(
         eg_already_concluded=eg_already,
         leader_commit=evidence_commit,
     )
+    # Fallback: when the commit-scoped search produced failure but the
+    # trigger_commit differs from the current Leader HEAD, a manual
+    # /early-gate-build retrigger may have posted a newer success on a
+    # different commit.  Try an unscoped search and prefer a newer success.
+    if (new_overall == OVERALL_STATUS_FAILURE
+            and evidence_commit != leader_commit):
+        fallback_applied = False
+        for gate_id in (GATE_EARLY_GATE_BUILD, GATE_EARLY_GATE_TEST):
+            if get_gate_status(payload, gate_id) != GATE_STATUS_FAILURE:
+                continue
+            scoped = select_latest_early_gate_outcome(
+                comments,
+                trusted_authors=trusted_authors,
+                gate=gate_id,
+                leader_commit=evidence_commit,
+            )
+            unscoped = select_latest_early_gate_outcome(
+                comments,
+                trusted_authors=trusted_authors,
+                gate=gate_id,
+                leader_commit=None,
+            )
+            if (unscoped is not None
+                    and unscoped.overall_status == OVERALL_STATUS_SUCCESS
+                    and (scoped is None
+                         or (unscoped.comment_id or 0) > (scoped.comment_id or 0))
+                    and unscoped.pr_commit != evidence_commit):
+                set_gate_status(payload, gate_id, GATE_STATUS_SUCCESS)
+                fallback_applied = True
+        if fallback_applied:
+            pair = early_gate_pair_overall(payload)
+            if pair == GATE_STATUS_SUCCESS:
+                new_overall = OVERALL_STATUS_SUCCESS
+                reason = (
+                    f"EG fallback: unscoped search found newer success "
+                    f"(evidence_commit={evidence_commit[:8]}.. != "
+                    f"leader_commit={leader_commit[:8]}..)"
+                )
+            elif (not get_gate_required(payload, GATE_EARLY_GATE_BUILD)
+                  and not get_gate_required(payload, GATE_EARLY_GATE_TEST)):
+                new_overall = OVERALL_STATUS_SUCCESS
+                reason = (
+                    f"EG fallback: unscoped search found newer success; "
+                    f"remaining EG failures are not required"
+                )
+            gate_snap = {
+                GATE_EARLY_GATE_BUILD: get_gate_status(payload, GATE_EARLY_GATE_BUILD),
+                GATE_EARLY_GATE_TEST: get_gate_status(payload, GATE_EARLY_GATE_TEST),
+            }
+
     strip_legacy_overall_status(payload)
     derived = derive_legacy_overall_status(payload)
 

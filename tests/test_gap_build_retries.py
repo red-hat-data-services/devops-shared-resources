@@ -424,7 +424,7 @@ def test_real_monitor_integration_preserves_child_hold_and_gate_rules(tmp_path, 
     monkeypatch.setenv("GAP_BUILD_STATUS_SOURCE", "konflux")
     monkeypatch.setenv("GAP_AUTO_RETRY_BUILDS", str(enabled).lower())
     monkeypatch.setattr(KonfluxClient, "from_environment", lambda **_: client)
-    path = _state(tmp_path)
+    path = _state(tmp_path, eg_required=True)
     result, updater = _run(path, runner)
     saved = _saved(path)
     if enabled and not feasibility_fails:
@@ -627,9 +627,17 @@ def test_late_head_refresh_recomputes_hold_for_recovered_child_and_following_sib
     from dataclasses import replace
     urls = ["https://github.com/acme/one/pull/1", "https://github.com/acme/two/pull/2"]
     path = tmp_path / "state.json"
-    payload = {"pull-requests": [
-        {"repo": str(n), "pr-url": url, "pr-status": "new", "head-sha": SHA}
-        for n, url in enumerate(urls)]}
+    payload = {
+        "promotion-gates": [
+            {"id": "component-builds", "required": True, "status": "pending"},
+            {"id": "early-gate-build", "required": True, "status": "pending"},
+            {"id": "early-gate-test", "required": True, "status": "pending"},
+        ],
+        "pull-requests": [
+            {"repo": str(n), "pr-url": url, "pr-status": "new", "head-sha": SHA}
+            for n, url in enumerate(urls)
+        ],
+    }
     if initial == "success":
         # A passing EG result belongs to the old heads and cannot release the new one.
         monitor.apply_overall_status(payload, "success")

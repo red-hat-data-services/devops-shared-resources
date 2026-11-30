@@ -819,6 +819,11 @@ def test_run_stage1_monitor_skips_status_for_merged(tmp_path: Path) -> None:
     save_state(
         path,
         {
+            "promotion-gates": [
+                {"id": "component-builds", "required": True, "status": "pending"},
+                {"id": "early-gate-build", "required": True, "status": "pending"},
+                {"id": "early-gate-test", "required": True, "status": "pending"},
+            ],
             "pull-requests": [
                 {
                     "repo": "kserve-branch",
@@ -879,6 +884,11 @@ def test_compute_overall_status_in_progress_and_terminal() -> None:
     assert (
         compute_overall_status(
             {
+                "promotion-gates": [
+                    {"id": "component-builds", "required": True, "status": "pending"},
+                    {"id": "early-gate-build", "required": True, "status": "pending"},
+                    {"id": "early-gate-test", "required": True, "status": "pending"},
+                ],
                 "pull-requests": [
                     {
                         "repo": "a",
@@ -1064,6 +1074,11 @@ def test_run_stage1_monitor_posts_leader_conclusion_status(
     save_state(
         path,
         {
+            "promotion-gates": [
+                {"id": "component-builds", "required": True, "status": "pending"},
+                {"id": "early-gate-build", "required": True, "status": "pending"},
+                {"id": "early-gate-test", "required": True, "status": "pending"},
+            ],
             "pull-requests": [
                 {
                     "repo": "kserve-branch",
@@ -1180,6 +1195,11 @@ def test_run_stage1_monitor_three_children_all_success_posts_leader(
     save_state(
         path,
         {
+            "promotion-gates": [
+                {"id": "component-builds", "required": True, "status": "pending"},
+                {"id": "early-gate-build", "required": True, "status": "pending"},
+                {"id": "early-gate-test", "required": True, "status": "pending"},
+            ],
             "pull-requests": [
                 {
                     "repo": "kserve-branch",
@@ -1334,6 +1354,11 @@ def test_run_stage1_monitor_all_success_without_leader_url_writes_overall(
     save_state(
         path,
         {
+            "promotion-gates": [
+                {"id": "component-builds", "required": True, "status": "pending"},
+                {"id": "early-gate-build", "required": True, "status": "pending"},
+                {"id": "early-gate-test", "required": True, "status": "pending"},
+            ],
             "pull-requests": [
                 {
                     "repo": "kserve-branch",
@@ -2455,7 +2480,12 @@ def test_run_stage1_monitor_no_longer_posts_leader_directly(
                     "pr-status": "new",
                     "builds": [],
                 }
-            ]
+            ],
+            "promotion-gates": [
+                {"id": "component-builds", "required": True, "status": "pending"},
+                {"id": "early-gate-build", "required": True, "status": "pending"},
+                {"id": "early-gate-test", "required": True, "status": "pending"},
+            ],
         },
     )
     holder: dict[str, FakeUpdater] = {}
@@ -2793,7 +2823,12 @@ def test_run_monitor_holds_child_green_when_all_succeed_for_early_gate(
                     "pr-status": "new",
                     "builds": [],
                 },
-            ]
+            ],
+            "promotion-gates": [
+                {"id": "component-builds", "required": True, "status": "pending"},
+                {"id": "early-gate-build", "required": True, "status": "pending"},
+                {"id": "early-gate-test", "required": True, "status": "pending"},
+            ],
         },
     )
     decisions = {
@@ -2895,7 +2930,12 @@ def test_run_monitor_single_success_child_holds_for_early_gate(
                     "pr-status": "new",
                     "builds": [],
                 }
-            ]
+            ],
+            "promotion-gates": [
+                {"id": "component-builds", "required": True, "status": "pending"},
+                {"id": "early-gate-build", "required": True, "status": "pending"},
+                {"id": "early-gate-test", "required": True, "status": "pending"},
+            ],
         },
     )
     monkeypatch.setattr(
@@ -3121,6 +3161,11 @@ def test_compute_overall_accepts_build_success_children() -> None:
     assert (
         compute_overall_status(
             {
+                "promotion-gates": [
+                    {"id": "component-builds", "required": True, "status": "pending"},
+                    {"id": "early-gate-build", "required": True, "status": "pending"},
+                    {"id": "early-gate-test", "required": True, "status": "pending"},
+                ],
                 "pull-requests": [
                     {
                         "repo": "a",
@@ -3323,6 +3368,11 @@ def test_coordinator_all_success_comments_early_gate_no_leader_green(
     save_state(
         path,
         {
+            "promotion-gates": [
+                {"id": "component-builds", "required": True, "status": "pending"},
+                {"id": "early-gate-build", "required": True, "status": "pending"},
+                {"id": "early-gate-test", "required": True, "status": "pending"},
+            ],
             "pull-requests": [
                 {
                     "repo": "kserve-branch",
