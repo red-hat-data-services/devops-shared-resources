@@ -767,8 +767,8 @@ def test_build_failure_fallback_missing_builds_show_descriptive_text(monkeypatch
                     "created_at": "",
                     "retry": {
                         "status": "retry-exhausted",
-                        "retrigger_count": 5,
-                        "reason": "Five automatic retries already used for this component and SHA",
+                        "retrigger_count": 3,
+                        "reason": "Three automatic retries already used for this component and SHA",
                     },
                 },
             ],

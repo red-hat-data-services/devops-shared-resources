@@ -18,7 +18,7 @@ from lib.github_check_runs import (
 from lib.github_cli import GhCommandError
 from lib.konflux_builds import KonfluxQueryError, NAME
 
-MAX_RETRIGGERS = 5
+MAX_RETRIGGERS = 3
 RETRIGGER_VERIFY_GRACE = timedelta(minutes=15)
 STALE_VERIFIABLE_STATUSES = {"failure", "timed_out", "cancelled"}
 MARKER = re.compile(r"<!-- gap-build-retry:v1 (\{[^\n]+\}) -->")
@@ -233,7 +233,7 @@ class BuildRetryManager:
             if count >= MAX_RETRIGGERS and not force_retry_enabled():
                 info.update(
                     status="retry-exhausted",
-                    reason="Five automatic retries already used for this component and SHA",
+                    reason="Three automatic retries already used for this component and SHA",
                     requested_at=last["requested_at"],
                     comment_url=last.get("comment_url"),
                 )
