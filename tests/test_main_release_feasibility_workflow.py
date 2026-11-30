@@ -173,7 +173,7 @@ def test_workflow_only_wires_prepared_inputs_and_runtime_credentials(workflow):
         "uv", "run", "--python", "3.12", "--no-project", "--with-requirements",
         "shared-resources/requirements.txt", "python",
         "shared-resources/scripts/prepare_main_release_dry_run_inputs.py",
-        "$COMPONENT_REPOSITORY", "infra/src/config/main-release-source-map.yaml", "infra/src/config/releases.yaml",
+        "$COMPONENT_REPOSITORY", "infra/src/config/stable-release-source-map.yaml", "infra/src/config/releases.yaml",
     ]
     assert script["env"]["COMPONENT_REPOSITORY"] == "${{ github.repository }}"
     assert all("if" not in step for step in setup["steps"])
