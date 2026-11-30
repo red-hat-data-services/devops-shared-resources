@@ -139,27 +139,27 @@ def test_crash_after_post_and_different_leader_cannot_reissue_same_attempt():
 def test_retry_budget_is_per_component_sha_and_counts_new_attempts_only():
     gh, client = FakeGitHub(), FakeKonflux()
     _, saved = apply(manager(gh, client), client)
-    for i in range(2, 6):  # retries 2 through 5
+    for i in range(2, 4):  # retries 2 through 3
         client.items = [attempt(name=f"r{i}", created=f"2026-11-05T{9 + i}:00:00Z")]
         _, saved = apply(manager(gh, client, saved=saved, now=NOW + timedelta(hours=i * 2)), client)
-    assert len(gh.posts) == 5
-    client.items = [attempt(name="r6", created="2026-11-05T22:00:00Z")]
-    gate, receipt = apply(manager(gh, client, saved=saved, now=NOW + timedelta(hours=14)), client)
-    assert len(gh.posts) == 5 and gate.outcome == "fail"
+    assert len(gh.posts) == 3
+    client.items = [attempt(name="r4", created="2026-11-05T16:00:00Z")]
+    gate, receipt = apply(manager(gh, client, saved=saved, now=NOW + timedelta(hours=10)), client)
+    assert len(gh.posts) == 3 and gate.outcome == "fail"
     assert receipt["runs"][0]["retry"]["status"] == "retry-exhausted"
 
 
 def test_final_retry_receipt_grace_precedes_retry_budget():
     gh, client = FakeGitHub(), FakeKonflux()
     _, saved = apply(manager(gh, client), client)
-    for i in range(2, 6):  # retries 2 through 5
+    for i in range(2, 4):  # retries 2 through 3
         client.items = [attempt(name=f"r{i}", created=f"2026-11-05T{9 + i}:00:00Z")]
         _, saved = apply(manager(gh, client, saved=saved, now=NOW + timedelta(hours=i * 2)), client)
     # The fake response uses a fixed timestamp; model GitHub's actual receipt time.
-    gh.comments[-1]["created_at"] = (NOW + timedelta(hours=10)).isoformat()
-    gate, receipt = apply(manager(gh, client, saved=saved, now=NOW + timedelta(hours=10, minutes=5)), client)
+    gh.comments[-1]["created_at"] = (NOW + timedelta(hours=6)).isoformat()
+    gate, receipt = apply(manager(gh, client, saved=saved, now=NOW + timedelta(hours=6, minutes=5)), client)
     assert gate.outcome == "pending"
-    assert len(gh.posts) == 5
+    assert len(gh.posts) == 3
     assert receipt["runs"][0]["retry"]["status"] == "build-retrigger-pending"
 
 
@@ -748,15 +748,15 @@ def test_missing_retry_receipts_use_unique_ids_and_exhaust_budget():
     _, saved = manager(gh, client).apply(PR, gate, evidence)
     assert saved["retry-history"][0]["run_uid"].endswith(":1")
 
-    for i in range(2, 6):  # retries 2 through 5
+    for i in range(2, 4):  # retries 2 through 3
         gate, evidence = missing_evidence(client)
         _, saved = manager(gh, client, saved=saved, now=NOW + timedelta(hours=i * 2)).apply(PR, gate, evidence)
         assert len(gh.posts) == i
         assert saved["retry-history"][i - 1]["run_uid"].endswith(f":{i}")
 
     gate, evidence = missing_evidence(client)
-    gate, evidence = manager(gh, client, saved=saved, now=NOW + timedelta(hours=14)).apply(PR, gate, evidence)
-    assert len(gh.posts) == 5
+    gate, evidence = manager(gh, client, saved=saved, now=NOW + timedelta(hours=10)).apply(PR, gate, evidence)
+    assert len(gh.posts) == 3
     assert evidence["runs"][0]["retry"]["status"] == "retry-exhausted"
 
 
@@ -841,7 +841,7 @@ def test_exhausted_missing_component_blocks_shared_retest_for_other_missing_comp
     }
     saved = {"pull-requests": [{"pr-url": PR.url, "build-observations": {"retry-history": [existing]}}]}
     # Additional receipts reach the maximum for the other component.
-    for n in range(2, 6):
+    for n in range(2, 4):
         saved["pull-requests"][0]["build-observations"]["retry-history"].append(
             dict(existing, run_uid=existing["run_uid"].replace(":1", f":{n}"),
                  requested_at=(NOW + timedelta(hours=n - 1)).isoformat())
@@ -1172,16 +1172,16 @@ def test_no_uids_past_verify_grace_falls_through():
 
 
 def test_exhaustion_after_same_uid_stale():
-    """Same UID + 5 retries used + past verify grace → retry-exhausted (FAIL)."""
+    """Same UID + 3 retries used + past verify grace → retry-exhausted (FAIL)."""
     gh, client = FakeGitHub(), FakeKonflux()
     _, saved = apply(manager(gh, client), client)
-    for i in range(2, 6):  # retries 2 through 5
+    for i in range(2, 4):  # retries 2 through 3
         client.items = [attempt(name=f"r{i}", created=f"2026-11-05T{9 + i}:00:00Z")]
         _, saved = apply(manager(gh, client, saved=saved, now=NOW + timedelta(hours=i * 2)), client)
-    assert len(gh.posts) == 5
+    assert len(gh.posts) == 3
     # Same observation as the last retry (same UID), past verify grace → exhausted.
-    gate, receipt = apply(manager(gh, client, saved=saved, now=NOW + timedelta(hours=14)), client)
-    assert len(gh.posts) == 5 and gate.outcome == "fail"
+    gate, receipt = apply(manager(gh, client, saved=saved, now=NOW + timedelta(hours=10)), client)
+    assert len(gh.posts) == 3 and gate.outcome == "fail"
     assert receipt["runs"][0]["retry"]["status"] == "retry-exhausted"
 
 
@@ -1205,15 +1205,15 @@ def test_force_retry_skips_exhaustion(monkeypatch):
     monkeypatch.setenv("GAP_FORCE_RETRY", "true")
     gh, client = FakeGitHub(), FakeKonflux()
     _, saved = apply(manager(gh, client), client)
-    for i in range(2, 6):  # retries 2 through 5
+    for i in range(2, 4):  # retries 2 through 3
         client.items = [attempt(name=f"r{i}", created=f"2026-11-05T{9 + i}:00:00Z")]
         _, saved = apply(manager(gh, client, saved=saved, now=NOW + timedelta(hours=i * 2)), client)
-    assert len(gh.posts) == 5
-    # With force retry the 6th attempt goes through despite budget exhaustion.
-    client.items = [attempt(name="r6", created="2026-11-05T22:00:00Z")]
-    gate, receipt = apply(manager(gh, client, saved=saved, now=NOW + timedelta(hours=14)), client)
-    assert len(gh.posts) == 6 and gate.outcome == "pending"
-    assert receipt["runs"][0]["retry"]["retrigger_count"] == 6
+    assert len(gh.posts) == 3
+    # With force retry the 4th attempt goes through despite budget exhaustion.
+    client.items = [attempt(name="r4", created="2026-11-05T16:00:00Z")]
+    gate, receipt = apply(manager(gh, client, saved=saved, now=NOW + timedelta(hours=10)), client)
+    assert len(gh.posts) == 4 and gate.outcome == "pending"
+    assert receipt["runs"][0]["retry"]["retrigger_count"] == 4
 
 
 def test_force_retry_default_preserves_existing_behavior(monkeypatch):
@@ -1229,10 +1229,10 @@ def test_force_retry_default_preserves_existing_behavior(monkeypatch):
     # Exhaustion still blocks.
     gh2, client2 = FakeGitHub(), FakeKonflux()
     _, saved = apply(manager(gh2, client2), client2)
-    for i in range(2, 6):
+    for i in range(2, 4):
         client2.items = [attempt(name=f"r{i}", created=f"2026-11-05T{9 + i}:00:00Z")]
         _, saved = apply(manager(gh2, client2, saved=saved, now=NOW + timedelta(hours=i * 2)), client2)
-    client2.items = [attempt(name="r6", created="2026-11-05T22:00:00Z")]
-    gate, receipt = apply(manager(gh2, client2, saved=saved, now=NOW + timedelta(hours=14)), client2)
-    assert len(gh2.posts) == 5 and gate.outcome == "fail"
+    client2.items = [attempt(name="r4", created="2026-11-05T16:00:00Z")]
+    gate, receipt = apply(manager(gh2, client2, saved=saved, now=NOW + timedelta(hours=10)), client2)
+    assert len(gh2.posts) == 3 and gate.outcome == "fail"
     assert receipt["runs"][0]["retry"]["status"] == "retry-exhausted"
