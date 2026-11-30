@@ -77,6 +77,7 @@ def test_retirement_preserves_actual_results_and_history(tmp_path, statuses, exp
     data = payload()
     for gate, status in zip(data["promotion-gates"], statuses):
         gate["status"] = status
+        gate["required"] = True
     original = copy.deepcopy(data)
     assert retire_leader(data, replacement_url=NEW, source_sha=SHA) == expected
     assert {k: v for k, v in data.items() if k != KEY} == original
@@ -992,6 +993,10 @@ def test_first_archive_finalization_uses_evaluated_child_revision(git_leader, ou
     data = payload("success")
     data["pull-requests"][0]["head-sha"] = "b" * 40
     data["promotion-gates"][0]["status"] = "success"
+    # Mark EG gates as required so failure blocks child approval.
+    for gate in data["promotion-gates"]:
+        if gate["id"].startswith("early-gate"):
+            gate["required"] = True
     path.write_text(json.dumps(data))
     git(["add", "."], root)
     git(["commit", "-m", "Component ready for EG"], root)
@@ -1078,6 +1083,15 @@ def test_first_archive_finalization_uses_evaluated_child_revision(git_leader, ou
 def test_active_monitor_still_refreshes_receipts_and_retriggers_eg(git_leader, monkeypatch):
     """Exclusive history must not archive an active run or suppress its child-head retrigger."""
     root, path, git = git_leader
+    # Mark EG gates as required so children stay pending while EG runs.
+    state_data = json.loads(path.read_text())
+    for gate in state_data.get("promotion-gates", []):
+        if gate["id"].startswith("early-gate"):
+            gate["required"] = True
+    path.write_text(json.dumps(state_data))
+    git(["add", "."], root)
+    git(["commit", "-m", "Mark EG required"], root)
+    git(["push", "origin", "HEAD"], root)
     child = payload()["pull-requests"][0]["pr-url"]
     stage = {"status": "build-pending", "sha": "b" * 40}
     comments, posts = [], []
@@ -1161,6 +1175,26 @@ def test_child_approval_requires_successful_batch_and_eg(builds, eg_build, eg_te
     data = payload("success")
     for gate, status in zip(data["promotion-gates"], [builds, eg_build, eg_test]):
         gate["status"] = status
+    # EG gates are not required by default: component-builds success is sufficient.
+    assert children_ready_for_success_status(data) is (builds == "success")
+
+
+@pytest.mark.parametrize("builds,eg_build,eg_test", [
+    ("failure", "pending", "pending"),
+    ("pending", "success", "success"),
+    ("success", "failure", "pending"),
+    ("success", "success", "failure"),
+    ("success", "success", "pending"),
+    ("success", "success", "success"),
+])
+def test_child_approval_requires_eg_when_gates_required(builds, eg_build, eg_test):
+    data = payload("success")
+    for gate, status in zip(data["promotion-gates"], [builds, eg_build, eg_test]):
+        gate["status"] = status
+    # Mark EG gates as required — now all three must be success.
+    for gate in data["promotion-gates"]:
+        if gate["id"].startswith("early-gate"):
+            gate["required"] = True
     assert children_ready_for_success_status(data) is (builds == eg_build == eg_test == "success")
 
 
