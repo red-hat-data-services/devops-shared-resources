@@ -5,13 +5,16 @@ import requests
 from lib.gap_component_map import normalize_component_name
 from lib.gap_notifications.notify_tools import slack_ownership
 
-BASE = "https://gitlab.cee.redhat.com/wznoinsk/rhoai-monitoring/-/raw/main/data/"
+JIRA_BASE = "https://gitlab.cee.redhat.com/wznoinsk/rhoai-monitoring/-/raw/main/data/"
+SLACK_TEAMS_URL = ('https://raw.githubusercontent.com/red-hat-data-services/'
+                   'rhods-devops-infra/main/src/config/team-slack-handles.yaml')
 REPOSITORY_URL = 'https://api.github.com/repos/red-hat-data-services/rhoai-ops/contents/config/automerge_team_mapping.yaml?ref=main'
 LIMIT = 1024 * 1024
 
 
 def fetch_mapping(name, *, ca_bundle=None, github_token=None):
     repository = name == 'automerge_team_mapping.yaml'
+    slack_teams = name == 'team-slack-handles.yaml'
     options = {}
     if repository:
         if not isinstance(github_token, str) or not github_token.strip():
@@ -23,13 +26,17 @@ def fetch_mapping(name, *, ca_bundle=None, github_token=None):
     session = requests.Session()
     session.trust_env = False
     try:
-        with session.get(REPOSITORY_URL if repository else BASE + name,
-                         timeout=(5, 15), allow_redirects=False,
-                         stream=True, verify=True if repository else (ca_bundle or True),
-                         **options) as response:
+        url = (REPOSITORY_URL if repository else
+               SLACK_TEAMS_URL if slack_teams else JIRA_BASE + name)
+        verify = repository or slack_teams or (ca_bundle or True)
+        with session.get(url, timeout=(5, 15), allow_redirects=False,
+                         stream=True, verify=verify, **options) as response:
             if response.status_code != 200:
-                raise ValueError("repository ownership mapping unavailable" if repository
-                                 else "ownership mapping unavailable")
+                if repository:
+                    raise ValueError("repository ownership mapping unavailable")
+                if slack_teams:
+                    raise ValueError("Slack ownership mapping unavailable")
+                raise ValueError("ownership mapping unavailable")
             body = bytearray()
             for chunk in response.iter_content(8192):
                 body.extend(chunk)
@@ -122,7 +129,7 @@ class OwnershipPolicy:
     def load(cls, fetch=None, *, ca_bundle=None, github_token=None):
         fetch = fetch or (lambda name: fetch_mapping(name, ca_bundle=ca_bundle, github_token=github_token))
         jira = yaml.safe_load(fetch('konflux-to-jira-component-map.yaml'))
-        teams = yaml.safe_load(fetch('rhoai-component-data.yaml'))
+        teams = yaml.safe_load(fetch('team-slack-handles.yaml'))
         repositories = yaml.safe_load(fetch('automerge_team_mapping.yaml'))
         if not isinstance(repositories, dict):
             raise ValueError('invalid fetched repository ownership')

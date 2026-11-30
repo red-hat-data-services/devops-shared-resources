@@ -1,14 +1,18 @@
 # Component ownership
 
 The production monitor hook fetches `data/konflux-to-jira-component-map.yaml`
-and `data/rhoai-component-data.yaml` from the `main` branch of
-`https://gitlab.cee.redhat.com/wznoinsk/rhoai-monitoring` once per active pass
-with observations. No production snapshot is embedded. Disabled and monitor
+from the `main` branch of `https://gitlab.cee.redhat.com/wznoinsk/rhoai-monitoring`
+and `src/config/team-slack-handles.yaml` from the `main` branch of
+`https://github.com/red-hat-data-services/rhods-devops-infra` once per active
+pass with observations. No production snapshot is embedded. Disabled and monitor
 dry-run paths do not fetch; preview fetches mappings but does not contact Jira
 or Slack. Direct Dispatcher callers retain previous behavior unless supplied
 an ownership policy.
 
-Internal GitLab access must work anonymously from the runner. TLS verification stays enabled;
+Internal GitLab access must work anonymously from the runner for the Jira map.
+The Slack-team map is fetched anonymously from public `raw.githubusercontent.com`
+with TLS verification enabled; the optional corporate CA bundle applies only to
+the internal GitLab request. TLS verification stays enabled;
 corporate CA chains may be supplied explicitly through the hook's
 `ownership_ca_bundle` argument (a CA bundle path), or the explicit non-secret
 `GAP_OWNERSHIP_CA_BUNDLE` environment setting for deployed CLI/workflow runs.
@@ -45,8 +49,8 @@ separate when copied. Handles are emitted as plain `@handle` text in one dedicat
 `verbatim: false`; `chat.postMessage` is called with `link_names: true`, so
 Slack resolves and notifies the named user groups. All non-mention sections
 remain `verbatim: true`.
-A compact context footer links directly to the Slack-team and Jira-component
-mapping YAML files on GitLab, so readers can find where ownership is maintained.
+A compact context footer links directly to the Slack-team map on GitHub and the
+Jira-component map on GitLab, so readers can find where ownership is maintained.
 Replies and recovery do not add this ownership/footer layout or re-ping teams.
 All section text respects Slack's 3000-character limit, with oversized summary
 text retained in the body. Two-column fields are avoided so long component
