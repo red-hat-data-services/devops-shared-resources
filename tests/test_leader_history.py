@@ -157,7 +157,7 @@ def test_snapshot_moves_canonical_and_preserves_child_outcome(tmp_path, outcome,
 @pytest.mark.parametrize("statuses,folder", [
     pytest.param([], None, id="empty"),
     pytest.param(["pending"], None, id="partial-pending"),
-    pytest.param(["success"], "successful", id="partial-builds-success"),
+    pytest.param(["success"], None, id="partial-builds-success"),  # EG not concluded → not terminal
     pytest.param(["pending", "pending", "pending"], None, id="pending"),
     pytest.param(["success", "success", "pending"], None, id="awaiting-tests"),
     pytest.param(["success", "success", "success"], "successful", id="success"),
