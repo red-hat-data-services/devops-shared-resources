@@ -1681,14 +1681,20 @@ def verify_leader_head(
     expected_sha: str,
     *,
     updater: PRStatusUpdater,
+    max_retries: int = 3,
+    retry_delay: float = 2.0,
 ) -> None:
     """Fail if the Leader PR head is no longer the published SHA."""
-    head = updater.get_pull_head(parse_pr_url(leader_pr_url))
-    if head.sha != expected_sha:
-        raise GapPrMonitorError(
-            f"Leader head moved after state publication: expected {expected_sha}, "
-            f"found {head.sha}. Re-run the monitor; not posting Leader success."
-        )
+    for attempt in range(max_retries + 1):
+        head = updater.get_pull_head(parse_pr_url(leader_pr_url))
+        if head.sha == expected_sha:
+            return
+        if attempt < max_retries:
+            time.sleep(retry_delay)
+    raise GapPrMonitorError(
+        f"Leader head moved after state publication: expected {expected_sha}, "
+        f"found {head.sha}. Re-run the monitor; not posting Leader success."
+    )
 
 
 def post_leader_conclusion(

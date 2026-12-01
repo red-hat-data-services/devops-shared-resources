@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -1993,6 +1994,78 @@ def test_verify_leader_head_rejects_moved_sha() -> None:
             "published-sha",
             updater=updater,
         )
+
+
+# verify_leader_head must succeed immediately when the head matches on the first check.
+def test_verify_leader_head_succeeds_first_attempt() -> None:
+    updater = FakeUpdater(check_name="gated artifacts promoter")
+    updater.head_sha = "expected-sha"
+    with patch("scripts.gap_pr_monitor.time.sleep") as mock_sleep:
+        verify_leader_head(
+            "https://github.com/org/gap/pull/1",
+            "expected-sha",
+            updater=updater,
+        )
+    mock_sleep.assert_not_called()
+
+
+# verify_leader_head must succeed on retry when the API returns stale data initially.
+def test_verify_leader_head_succeeds_on_retry() -> None:
+    updater = FakeUpdater(check_name="gated artifacts promoter")
+    stale = PullHeadInfo(
+        sha="stale-sha",
+        status_owner="org",
+        status_repo="gap",
+        pr_state="OPEN",
+    )
+    correct = PullHeadInfo(
+        sha="expected-sha",
+        status_owner="org",
+        status_repo="gap",
+        pr_state="OPEN",
+    )
+    with (
+        patch.object(
+            updater, "get_pull_head", side_effect=[stale, stale, correct]
+        ) as mock_head,
+        patch("scripts.gap_pr_monitor.time.sleep") as mock_sleep,
+    ):
+        verify_leader_head(
+            "https://github.com/org/gap/pull/1",
+            "expected-sha",
+            updater=updater,
+        )
+    assert mock_head.call_count == 3
+    assert mock_sleep.call_count == 2
+
+
+# verify_leader_head must fail after exhausting all retries on a genuine head move.
+def test_verify_leader_head_fails_after_retries_exhausted() -> None:
+    updater = FakeUpdater(check_name="gated artifacts promoter")
+    moved = PullHeadInfo(
+        sha="moved-sha",
+        status_owner="org",
+        status_repo="gap",
+        pr_state="OPEN",
+    )
+    with (
+        patch.object(
+            updater, "get_pull_head", return_value=moved
+        ) as mock_head,
+        patch("scripts.gap_pr_monitor.time.sleep") as mock_sleep,
+    ):
+        with pytest.raises(GapPrMonitorError, match="Leader head moved"):
+            verify_leader_head(
+                "https://github.com/org/gap/pull/1",
+                "expected-sha",
+                updater=updater,
+                max_retries=3,
+                retry_delay=2.0,
+            )
+    # 1 initial + 3 retries = 4 total calls
+    assert mock_head.call_count == 4
+    # 3 sleeps between attempts
+    assert mock_sleep.call_count == 3
 
 
 # Save and publish state before requesting early gates; do not prematurely conclude the Leader.
