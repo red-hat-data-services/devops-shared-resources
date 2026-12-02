@@ -75,7 +75,7 @@ def test_team_tagging_setting_is_forwarded_and_validated(tmp_path):
     assert workflow.monitor_arguments(invalid) == (["--publish-state"], "invalid-configuration")
 
 
-# Environment-specific defaults belong to shared policy, with production recovery held.
+# Environment-specific defaults belong to shared policy; recovery closes in both Jira sites.
 @pytest.mark.parametrize("environment", ["stage", "production"])
 def test_monitor_configuration(environment):
     env = {'GAP_NOTIFICATION_MODE': 'write', 'GAP_SLACK_CHANNEL': 'C012OTHER',
@@ -83,7 +83,7 @@ def test_monitor_configuration(environment):
            'RUNNER_TEMP': '/tmp/runner', 'GITHUB_RUN_ID': '123', 'GITHUB_RUN_ATTEMPT': '2'}
     args, reason = workflow.monitor_arguments(env)
     assert reason == 'configured-write'
-    assert ('--notification-transition-id' in args) == (environment == 'stage')
+    assert '--notification-transition-id' in args
     assert '/123-2/journal.json' in args[args.index('--notification-ledger') + 1]
 
 
@@ -194,15 +194,14 @@ def test_migrated_workflow_notification_matrix(tmp_path, dry_run, expected, forb
             assert actual[actual.index("--notification-trial-id") + 1] == f"gap-monitor-{scope}-v1"
         write = enabled and mode == "write"
         assert ("--notification-ledger" in actual) is write
-        assert ("--notification-transition-id" in actual) is (write and stage)
-        assert ("--notification-transition-fields" in actual) is (write and stage)
+        assert ("--notification-transition-id" in actual) is write
+        assert ("--notification-transition-fields" in actual) is write
         if write:
             assert actual[actual.index("--notification-ledger") + 1] == str(
                 tmp_path / f"runner-temp/gap-notifications/{scope}/123-2/journal.json")
-            if stage:
-                assert actual[actual.index("--notification-transition-id") + 1] == "41"
-                assert json.loads(actual[actual.index("--notification-transition-fields") + 1]) == {
-                    "resolution": {"id": "10000"}}
+            assert actual[actual.index("--notification-transition-id") + 1] == "41"
+            assert json.loads(actual[actual.index("--notification-transition-fields") + 1]) == {
+                "resolution": {"id": "10000"}}
         if not enabled:
             assert reason in {"monitor-dry-run", "disabled", "invalid-mode", "invalid-configuration"}
 

@@ -55,7 +55,9 @@ def monitor_arguments(env):
         scope = "staging" if target.name == "stage" else "production"
         trial = f"gap-monitor-{scope}-v1"
         ledger = str(Path(env["RUNNER_TEMP"]) / "gap-notifications" / scope / f"{env['GITHUB_RUN_ID']}-{env['GITHUB_RUN_ATTEMPT']}" / "journal.json") if mode == "write" else None
-        transition = "41" if mode == "write" and target.name == "stage" else None
+        # Both stage and production use transition 41 ("Closed") and
+        # resolution 10000 ("Done"); production was verified on RHAI-137676.
+        transition = "41" if mode == "write" else None
         fields = {"resolution": {"id": "10000"}} if transition else {}
         tagging = env.get("GAP_TEAM_TAGGING", "true").strip().lower()
         if tagging not in {"true", "false"}:

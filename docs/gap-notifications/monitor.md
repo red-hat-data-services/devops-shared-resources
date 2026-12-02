@@ -133,12 +133,11 @@ without credentials, clients or journal access. Existing staging callers retain
 their defaults and injected-factory call shape.
 
 Use an isolated production journal and a stable namespace for that environment;
-never carry the staging workflow's namespace or transition41/resolution10000
-into production. No production recovery IDs are established by this refactor.
-Unbound older journals are staging-only, and retained outbox/create identities are
-validated before draining work. Cross-environment observations, properties, adapter
-origins and journals fail closed. Production recovery still requires an explicitly
-verified transition and its required fields; absence remains a visible hold.
+never carry the staging workflow's namespace into production. Production recovery
+uses the verified `transition=41` ("Closed") and `resolution=10000` ("Done"),
+which match the staging IDs. Unbound older journals are staging-only, and retained
+outbox/create identities are validated before draining work. Cross-environment
+observations, properties, adapter origins and journals fail closed.
 
 This snippet is documentation, not rollout: the promoter workflow files, shared-code
 pin, repository variables/secrets and notification activation are unchanged. An older
