@@ -121,6 +121,7 @@ VALID_MARK_TYPES = jira_adf.VALID_MARK_TYPES
 VALID_NODE_TYPES = jira_adf.VALID_NODE_TYPES
 SEARCH_FIELDS = ["summary", "description", "labels", "status", "project", "issuetype"]
 NOTIFICATION_STATE_PROPERTY_KEY = "gap.notification.v1"
+JIRA_PRIORITY_BLOCKER = "Blocker"
 MAX_SEARCH_PAGE_SIZE = 50
 MAX_SEARCH_PAGES = 20
 MAX_JSON_DEPTH = 8
@@ -433,6 +434,7 @@ class JiraNotifier:
             "summary": summary,
             "description": copy.deepcopy(description),
             "labels": list(labels),
+            "priority": {"name": JIRA_PRIORITY_BLOCKER},
         }
         payload = {"fields": payload_fields}
         payload_fields.update(extra_fields)
