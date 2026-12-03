@@ -1297,6 +1297,15 @@ def test_slack_failure_tags_build_guardian_and_component_team():
     assert "Slack teams" in mappings
 
 
+def test_build_guardian_slack_group_id_constant():
+    from lib.gap_notifications.notify_tools import BUILD_GUARDIAN_SLACK_GROUP_ID, BUILD_GUARDIAN_SLACK_HANDLE
+    assert BUILD_GUARDIAN_SLACK_GROUP_ID == "S0ABFF86BNE"
+    assert isinstance(BUILD_GUARDIAN_SLACK_GROUP_ID, str)
+    # Both constants should be non-empty strings
+    assert isinstance(BUILD_GUARDIAN_SLACK_HANDLE, str)
+    assert BUILD_GUARDIAN_SLACK_HANDLE == "openshift-ai-devops-build-guardian"
+
+
 def test_slack_titles_use_promotion_gates_and_category_specific_failure_wording():
     build = render(category="build", status="failure")
     conflict = render(category="conflict", status="failure")

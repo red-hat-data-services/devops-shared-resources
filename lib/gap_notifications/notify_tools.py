@@ -791,6 +791,7 @@ def _slack_merge_links(observation):
 
 
 BUILD_GUARDIAN_SLACK_HANDLE = "openshift-ai-devops-build-guardian"
+BUILD_GUARDIAN_SLACK_GROUP_ID = "S0ABFF86BNE"
 
 
 def slack_message(observation, *, jira_url, reply=False, jira_environment="stage", channel=None, owning_team=None):

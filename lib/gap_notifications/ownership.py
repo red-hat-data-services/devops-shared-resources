@@ -3,32 +3,39 @@ import re
 import yaml
 import requests
 from lib.gap_component_map import normalize_component_name
-from lib.gap_notifications.notify_tools import slack_ownership
+from lib.gap_notifications.notify_tools import (
+    slack_ownership, BUILD_GUARDIAN_SLACK_HANDLE, BUILD_GUARDIAN_SLACK_GROUP_ID
+)
 
 BASE = "https://gitlab.cee.redhat.com/wznoinsk/rhoai-monitoring/-/raw/main/data/"
 REPOSITORY_URL = 'https://api.github.com/repos/red-hat-data-services/rhoai-ops/contents/config/automerge_team_mapping.yaml?ref=main'
+TEAM_HANDLES_URL = 'https://api.github.com/repos/red-hat-data-services/rhods-devops-infra/contents/src/config/team-slack-handles.yaml?ref=main'
+GITHUB_SOURCES = {
+    'automerge_team_mapping.yaml': REPOSITORY_URL,
+    'team-slack-handles.yaml': TEAM_HANDLES_URL,
+}
 LIMIT = 1024 * 1024
 
 
 def fetch_mapping(name, *, ca_bundle=None, github_token=None):
-    repository = name == 'automerge_team_mapping.yaml'
+    github_url = GITHUB_SOURCES.get(name)
     options = {}
-    if repository:
+    if github_url is not None:
         if not isinstance(github_token, str) or not github_token.strip():
             raise ValueError("GitHub token required for repository ownership mapping")
-        # Explicit credentials go only to this fixed API URL, never GitLab or
+        # Explicit credentials go only to fixed API URLs, never GitLab or
         # redirects. Do not reuse sessions between the two trust domains.
         options['headers'] = {'Authorization': f'Bearer {github_token}',
                               'Accept': 'application/vnd.github.raw+json'}
     session = requests.Session()
     session.trust_env = False
     try:
-        with session.get(REPOSITORY_URL if repository else BASE + name,
+        with session.get(github_url if github_url is not None else BASE + name,
                          timeout=(5, 15), allow_redirects=False,
-                         stream=True, verify=True if repository else (ca_bundle or True),
+                         stream=True, verify=True if github_url is not None else (ca_bundle or True),
                          **options) as response:
             if response.status_code != 200:
-                raise ValueError("repository ownership mapping unavailable" if repository
+                raise ValueError("repository ownership mapping unavailable" if github_url is not None
                                  else "ownership mapping unavailable")
             body = bytearray()
             for chunk in response.iter_content(8192):
@@ -64,7 +71,7 @@ def _repository(value):
 
 
 class OwnershipPolicy:
-    def __init__(self, jira, teams, repositories=None):
+    def __init__(self, jira, teams, repositories=None, *, team_group_ids=None):
         if not isinstance(jira, dict) or not isinstance(teams, dict):
             raise ValueError("invalid ownership mapping")
         mappings = jira.get('mappings')
@@ -118,6 +125,13 @@ class OwnershipPolicy:
                     else:
                         target[normalized] = _names(value)
 
+        self.team_group_ids = {}
+        if isinstance(team_group_ids, dict):
+            for h, gid in team_group_ids.items():
+                if (isinstance(h, str) and isinstance(gid, str)
+                        and h.strip() and re.fullmatch(r'S[A-Z0-9]+', gid)):
+                    self.team_group_ids[h] = gid
+
     @classmethod
     def load(cls, fetch=None, *, ca_bundle=None, github_token=None):
         fetch = fetch or (lambda name: fetch_mapping(name, ca_bundle=ca_bundle, github_token=github_token))
@@ -126,7 +140,22 @@ class OwnershipPolicy:
         repositories = yaml.safe_load(fetch('automerge_team_mapping.yaml'))
         if not isinstance(repositories, dict):
             raise ValueError('invalid fetched repository ownership')
-        return cls(jira, teams, repositories)
+        team_group_ids = {}
+        try:
+            handles_data = yaml.safe_load(fetch('team-slack-handles.yaml'))
+            if isinstance(handles_data, dict):
+                components = handles_data.get('components')
+                if isinstance(components, dict):
+                    for comp_data in components.values():
+                        if isinstance(comp_data, dict):
+                            handle = comp_data.get('slack_team_handle')
+                            group_id = comp_data.get('slack_group_id')
+                            if (isinstance(handle, str) and isinstance(group_id, str)
+                                    and handle.strip() and group_id.strip()):
+                                team_group_ids[handle] = group_id
+        except Exception:
+            pass
+        return cls(jira, teams, repositories, team_group_ids=team_group_ids)
 
     @staticmethod
     def _lookup(mapping, component, default):
@@ -149,6 +178,18 @@ class OwnershipPolicy:
                       if observation.get('category') in {'conflict', 'feasibility'} else
                       self._lookup(self.teams, observation.get("component"), self.teams["default"]))
             fallback, owner_text, mappings = slack_ownership(handle, observation.get('category', 'build'))
+            # Transform display-only handles into real Slack group mentions.
+            # BUILD_GUARDIAN is always transformed (constant group ID).
+            owner_text = owner_text.replace(
+                '@' + BUILD_GUARDIAN_SLACK_HANDLE,
+                '<!subteam^' + BUILD_GUARDIAN_SLACK_GROUP_ID + '>')
+            # Owning team is transformed only when a group_id mapping exists;
+            # otherwise the backtick-wrapped display-only handle is kept.
+            group_id = self.team_group_ids.get(handle)
+            if group_id:
+                owner_text = owner_text.replace(
+                    '`@' + handle + '`',
+                    '<!subteam^' + group_id + '>')
             summary, _, body = text.partition("\n")
             if len(summary) > 2999:
                 summary, body = fallback, text
@@ -164,11 +205,16 @@ class OwnershipPolicy:
             # since the template guards the guardian line on owning_team.
             if body.startswith("*Build guardian:* "):
                 _, _, body = body.partition("\n")
-            # owner_text from slack_ownership includes both guardian and
-            # backtick-wrapped owning team. verbatim: True keeps handles as
-            # inline-code, disabling @-mention resolution.
+            # owner_text with real mentions; verbatim: False allows Slack to
+            # resolve <!subteam^ID> into actual group notifications.
             blocks.append({"type": "section", "text": {
-                "type": "mrkdwn", "text": owner_text + "\n", "verbatim": True}})
+                "type": "mrkdwn", "text": owner_text + "\n", "verbatim": False}})
+            # Global build guardian ping on all root failures, regardless of
+            # component, ensures the guardian group is always notified.
+            blocks.append({"type": "section", "text": {
+                "type": "mrkdwn",
+                "text": '<!subteam^' + BUILD_GUARDIAN_SLACK_GROUP_ID + '>',
+                "verbatim": False}})
             text = body
         blocks.extend({"type": "section", "text": {
             "type": "mrkdwn", "text": text[i:i + 3000], "verbatim": True}}
