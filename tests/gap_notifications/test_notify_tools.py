@@ -206,6 +206,19 @@ class JiraNotifierTests(unittest.TestCase):
         self.assertEqual(session.calls[1][0], "get")
         self.assertEqual(payload_description, description)
 
+    def test_create_bug_sets_blocker_priority(self):
+        description = self._trial_description()
+        create_response = FakeResponse({"key": "RHAI-99", "self": f"{STAGING_JIRA_ORIGIN}/rest/api/3/issue/RHAI-99"}, 201)
+        readback = self._issue("RHAI-99", summary="blocker summary", description=description, labels=["gap-staging"], status_category="new")
+        session = FakeSession(responses={"post": [create_response], "get": [FakeResponse(readback, 200)]})
+        notifier = self._notifier(session)
+
+        notifier.create_bug("blocker summary", deepcopy(description), ["gap-staging"])
+
+        method, url, kwargs = session.calls[0]
+        self.assertEqual(method, "post")
+        self.assertEqual(kwargs["json"]["fields"]["priority"], {"name": "Blocker"})
+
     # Initial registry state must be created atomically with the issue and then verified.
     def test_create_bug_with_notification_state_sends_and_verifies_property(self):
         description = self._trial_description()
