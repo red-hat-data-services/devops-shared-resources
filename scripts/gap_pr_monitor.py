@@ -1747,6 +1747,32 @@ def post_leader_success(
     )
 
 
+def _collect_eg_evidence_from_leader(
+    leader_pr_url: str,
+    *,
+    gh_runner: Callable[[Sequence[str]], str] | None = None,
+):
+    """Fetch Leader PR comments and extract Early Gate build evidence.
+
+    Returns an ``EGBuildEvidence`` instance or ``None``.  All exceptions
+    are caught — this helper is best-effort and must never disrupt the
+    failure summary or gate decisions.
+    """
+    try:
+        from scripts.gap_failure_reporter import list_issue_comments
+        from lib.gap_notifications.monitor_hook import collect_eg_build_evidence
+        comments = list_issue_comments(leader_pr_url, gh_runner=gh_runner)
+        return collect_eg_build_evidence(comments)
+    except (SystemExit, KeyboardInterrupt):
+        raise
+    except BaseException as exc:
+        print(
+            f"WARNING: EG build evidence collection skipped for {leader_pr_url}: {exc}",
+            file=sys.stderr,
+        )
+        return None
+
+
 def _post_leader_failure_summary(
     *,
     leader_pr_url: str,
@@ -1757,6 +1783,7 @@ def _post_leader_failure_summary(
     gh_runner: Callable[[Sequence[str]], str] | None = None,
     tracking: dict | None = None,
     finalized: bool = False,
+    eg_evidence=None,
 ) -> None:
     """Upsert the Leader failure/pending/closed summary comment (best-effort).
 
@@ -1777,6 +1804,7 @@ def _post_leader_failure_summary(
         reuse_monitor_evidence=build_status_source() == "konflux",
         tracking=tracking,
         allow_archived=finalized,
+        eg_evidence=eg_evidence,
     )
     prefix = "[dry-run] " if dry_run else ""
     action = "create" if summary.created else ("update" if summary.updated else "noop")
@@ -2163,6 +2191,8 @@ def run_monitor_publish_and_signal(
     # summary comment so the table matches this run's state.json.
     # Best-effort — never fail the gate run.
     if leader_url:
+        # Collect Early Gate build evidence from Leader PR comments (best-effort).
+        eg_evidence = _collect_eg_evidence_from_leader(leader_url, gh_runner=gh_runner)
         try:
             _post_leader_failure_summary(
                 leader_pr_url=leader_url,
@@ -2173,6 +2203,7 @@ def run_monitor_publish_and_signal(
                 dry_run=dry_run,
                 gh_runner=gh_runner,
                 tracking=notification_tracking,
+                eg_evidence=eg_evidence,
             )
         except Exception as exc:  # noqa: BLE001 — summary must not fail the gate
             print(

@@ -19,12 +19,15 @@ transaction.
 from __future__ import annotations
 
 import copy
+import logging
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
 import re
 import sys
 from urllib.parse import quote, urlsplit
+
+_logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -210,3 +213,23 @@ def notify_after_publish(payload, *, accepted_urls, config=None, leader_url=None
         result = {"status": "error", "error_type": type(exc).__name__}
         print("WARNING: GAP notifications isolated failure: " + type(exc).__name__, file=sys.stderr)
         return result
+
+
+def collect_eg_build_evidence(comments):
+    """Extract Early Gate build evidence from Leader PR comments.
+
+    Returns an ``EGBuildEvidence`` instance when a verdict comment is found,
+    or ``None`` otherwise.  All exceptions are caught and logged — this
+    function never raises.
+
+    Parameters
+    ----------
+    comments : list[dict]
+        Issue comments from the Leader PR, each with at least a ``body`` key.
+    """
+    try:
+        from lib.gap_eg_build_evidence import find_latest_eg_verdict
+        return find_latest_eg_verdict(comments)
+    except Exception:
+        _logger.warning("EG build evidence collection failed", exc_info=True)
+        return None
