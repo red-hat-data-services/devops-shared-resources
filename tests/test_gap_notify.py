@@ -296,8 +296,8 @@ def test_team_tagging_cli_loads_ownership_and_tags_guardian_and_component_team(t
         block["text"]["text"] for block in slack.calls[0][1]["blocks"]
         if block["type"] == "section"
     )
-    assert "*Build guardian:* <!subteam^S0ABFF86BNE>" in block_text
-    assert "*Owning team:* `@api-team`" in block_text
+    assert "*Build guardian:* @openshift-ai-devops-build-guardian" in block_text
+    assert "*Owning team:* @api-team" in block_text
     mention_blocks = [
         block for block in slack.calls[0][1]["blocks"]
         if block["type"] == "section"
@@ -306,4 +306,4 @@ def test_team_tagging_cli_loads_ownership_and_tags_guardian_and_component_team(t
     assert len(mention_blocks) == 1
     # Owner/mention block uses verbatim: False for real Slack group notifications
     assert mention_blocks[0]["text"]["verbatim"] is False
-    assert "*Owning team:* `@api-team`" in mention_blocks[0]["text"]["text"]
+    assert "*Owning team:* @api-team" in mention_blocks[0]["text"]["text"]
