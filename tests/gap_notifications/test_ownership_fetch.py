@@ -49,15 +49,13 @@ def test_default_loader_forwards_explicit_ca_and_token(monkeypatch):
         seen.append((name, ca_bundle, github_token))
         if name == 'automerge_team_mapping.yaml':
             return 'repo_to_component: {}'
-        if name == 'team-slack-handles.yaml':
-            return 'components: {}'
         return ('mappings: {}' if name.startswith('konflux')
                 else 'components: {default: {slack_team_handle: devops}}')
     monkeypatch.setattr(ownership, 'fetch_mapping', fetch)
     ownership.OwnershipPolicy.load(ca_bundle='/fake/ca.pem', github_token='fake-github-token')
     assert seen == [(name, '/fake/ca.pem', 'fake-github-token') for name in
                     ('konflux-to-jira-component-map.yaml', 'rhoai-component-data.yaml',
-                     'automerge_team_mapping.yaml', 'team-slack-handles.yaml')]
+                     'automerge_team_mapping.yaml')]
 
 
 def test_network_timeout_closes_session(monkeypatch):

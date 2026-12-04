@@ -1302,19 +1302,16 @@ def test_slack_failure_tags_build_guardian_and_component_team():
         owning_team="api-team",
     )
     assert "*Build guardian:* @openshift-ai-devops-build-guardian" in text
-    assert "*Owning team:* `@api-team`" in text
+    assert "*Owning team:* @api-team" in text
 
     _, owner_text, mappings = slack_ownership("api-team", "build")
     assert "*Build guardian:* @openshift-ai-devops-build-guardian" in owner_text
-    assert "*Owning team:* `@api-team`" in owner_text
+    assert "*Owning team:* @api-team" in owner_text
     assert "Slack teams" in mappings
 
 
-def test_build_guardian_slack_group_id_constant():
-    from lib.gap_notifications.notify_tools import BUILD_GUARDIAN_SLACK_GROUP_ID, BUILD_GUARDIAN_SLACK_HANDLE
-    assert BUILD_GUARDIAN_SLACK_GROUP_ID == "S0ABFF86BNE"
-    assert isinstance(BUILD_GUARDIAN_SLACK_GROUP_ID, str)
-    # Both constants should be non-empty strings
+def test_build_guardian_slack_handle_constant():
+    from lib.gap_notifications.notify_tools import BUILD_GUARDIAN_SLACK_HANDLE
     assert isinstance(BUILD_GUARDIAN_SLACK_HANDLE, str)
     assert BUILD_GUARDIAN_SLACK_HANDLE == "openshift-ai-devops-build-guardian"
 

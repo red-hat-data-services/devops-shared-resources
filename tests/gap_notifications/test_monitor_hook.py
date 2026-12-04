@@ -150,31 +150,30 @@ def test_creation_fields_and_existing_ownership_unchanged(hook):
         block["text"]["text"] for block in slack.calls[0][1]["blocks"]
         if block["type"] == "section"
     )
-    assert "*Build guardian:* <!subteam^S0ABFF86BNE>" in block_text
-    assert "*Owning team:* `@devops`" in block_text
+    assert "*Build guardian:* @openshift-ai-devops-build-guardian" in block_text
+    assert "*Owning team:* @devops" in block_text
     mention_blocks = [
         block for block in slack.calls[0][1]["blocks"]
         if block["type"] == "section"
         and "*Build guardian:*" in block["text"]["text"]
     ]
     assert len(mention_blocks) == 1
-    # Owner/mention block uses verbatim: False for real Slack group notifications
+    # Owner/mention block uses verbatim: False for Slack @handle auto-resolution
     assert mention_blocks[0]["text"]["verbatim"] is False
-    assert "*Owning team:* `@devops`" in mention_blocks[0]["text"]["text"]
-    # Global guardian tag block also uses verbatim: False
+    assert "*Owning team:* @devops" in mention_blocks[0]["text"]["text"]
+    # No standalone guardian tag block
     guardian_tag_blocks = [
         block for block in slack.calls[0][1]["blocks"]
         if block["type"] == "section"
-        and block["text"]["text"] == "<!subteam^S0ABFF86BNE>"
+        and block["text"]["text"].startswith("<!subteam^")
     ]
-    assert len(guardian_tag_blocks) == 1
-    assert guardian_tag_blocks[0]["text"]["verbatim"] is False
+    assert len(guardian_tag_blocks) == 0
     # All other section blocks (summary, body) stay verbatim: True
     assert all(
         block["text"]["verbatim"] is True
         for block in slack.calls[0][1]["blocks"]
         if block["type"] == "section"
-        and "<!subteam^" not in block["text"]["text"]
+        and block["text"].get("verbatim") is not False
     )
     jira.issues['RHAI-1']['fields']['components'] = [{'name': 'Manual'}]
     invoke()

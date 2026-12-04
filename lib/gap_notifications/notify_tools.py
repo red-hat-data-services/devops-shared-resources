@@ -793,7 +793,6 @@ def _slack_merge_links(observation):
 
 
 BUILD_GUARDIAN_SLACK_HANDLE = "openshift-ai-devops-build-guardian"
-BUILD_GUARDIAN_SLACK_GROUP_ID = "S0ABFF86BNE"
 
 
 def slack_message(observation, *, jira_url, reply=False, jira_environment="stage", channel=None, owning_team=None):
@@ -875,7 +874,7 @@ def slack_ownership(handle, category):
         if operation != 'insert':
             raise ValueError('ownership must only add message content')
         additions.append('\n'.join(owned[first:last]))
-    if len(additions) != 2 or not additions[0].endswith('`@' + handle + '`'):
+    if len(additions) != 2 or not additions[0].endswith('@' + handle):
         raise ValueError('ownership requires one inline-code handle line and a mapping footer')
     if len(plain[0]) > 2999 or len(additions[0]) > 2999 or len(additions[1]) > 3000:
         raise ValueError('ownership presentation exceeds Slack block limits')
