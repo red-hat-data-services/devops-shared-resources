@@ -366,3 +366,82 @@ def collect_build_observations(state: dict[str, Any], *, environment: str, leade
             continue
         observations.extend(_normalize_pull_request(child, environment=environment, leader_url=leader_url, state_url=state_url, streams=streams))
     return observations
+
+
+EG_BUILD_CATEGORY = "build"
+
+
+def collect_eg_build_observations(
+    state: dict[str, Any],
+    *,
+    environment: str,
+    leader_url: str,
+    state_url: str,
+) -> list[dict[str, Any]]:
+    """Collect notification observations from early-gate-builds state section.
+
+    Returns one observation per EG build block (operator, bundle, fbc) when the
+    overall result is a failure (obs_status ``failure``) or when it passed after
+    a previous failure (obs_status ``recovery``).  Returns an empty list when
+    the section is absent or no actionable observations exist.
+    """
+    eg_builds = state.get("early-gate-builds")
+    if not eg_builds or not isinstance(eg_builds, dict):
+        return []
+
+    overall = eg_builds.get("overall-status")
+    blocks = eg_builds.get("blocks", {})
+    if not isinstance(blocks, dict):
+        return []
+
+    observations: list[dict[str, Any]] = []
+
+    for block_name, block_data in blocks.items():
+        if not isinstance(block_data, dict):
+            continue
+        status = block_data.get("status", "unknown")
+        # Only create observations for failures or recovery.
+        if overall == "failed" and status == "failed":
+            obs_status = "failure"
+        elif overall == "passed":
+            obs_status = "success"
+        else:
+            continue
+
+        observation: dict[str, Any] = {
+            "environment": environment,
+            "repository": "red-hat-data-services/gated-artifacts-promoter",
+            "source_branch": "main",
+            "destination_branch": "stable",
+            "category": EG_BUILD_CATEGORY,
+            "component": block_name,
+            "status": obs_status,
+            "evidence": {
+                "build-url": block_data.get("build-url"),
+                "pipelinerun-url": eg_builds.get("pipelinerun-url"),
+                "gap-pr-commit": eg_builds.get("gap-pr-commit"),
+                "overall-status": overall,
+            },
+        }
+        # observation_id using same pattern as child PR observations,
+        # plus status and gap-pr-commit to avoid collision between
+        # failure and recovery observations for the same block.
+        identity = {
+            k: v
+            for k, v in observation.items()
+            if k
+            in (
+                "environment",
+                "repository",
+                "source_branch",
+                "destination_branch",
+                "category",
+                "component",
+                "status",
+            )
+        }
+        identity["gap_pr_commit"] = eg_builds.get("gap-pr-commit", "")
+        observation["observation_id"] = _observation_id(identity)
+        observations.append(observation)
+
+    return observations

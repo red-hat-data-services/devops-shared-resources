@@ -500,12 +500,12 @@ class TestMonitorHookCollector:
 
 
 # ---------------------------------------------------------------------------
-# Integration: failure reporter EG section rendering
+# Integration: state.json write via _eg_evidence_to_state_dict
 # ---------------------------------------------------------------------------
 
-class TestFailureReporterEgSection:
-    def test_eg_section_included_on_failure(self):
-        from scripts.gap_failure_reporter import _render_eg_build_section
+class TestEgEvidenceToStateDict:
+    def test_failure_evidence_to_state_dict(self):
+        from scripts.gap_pr_monitor import _eg_evidence_to_state_dict
         evidence = EGBuildEvidence(
             overall_passed=False,
             operator_status="passed",
@@ -514,68 +514,235 @@ class TestFailureReporterEgSection:
             operator_build_url="https://example.com/op",
             bundle_build_url="https://example.com/bundle",
             pipelinerun_url="https://example.com/pipelinerun",
+            gap_pr_commit="abc123",
         )
-        lines = _render_eg_build_section(evidence)
-        assert lines
-        text = "\n".join(lines)
-        assert "Early Gate Build" in text
-        assert ":x: **Early Gate Build Failed**" in text
-        assert "Operator" in text
-        assert "Bundle" in text
-        assert "FBC" in text
-        assert "[build](https://example.com/op)" in text
-        assert "[PipelineRun](https://example.com/pipelinerun)" in text
+        result = _eg_evidence_to_state_dict(evidence)
+        assert result["source"] == "eg-verdict-comment"
+        assert result["overall-status"] == "failed"
+        assert result["gap-pr-commit"] == "abc123"
+        assert result["pipelinerun-url"] == "https://example.com/pipelinerun"
+        assert result["blocks"]["operator"]["status"] == "passed"
+        assert result["blocks"]["operator"]["build-url"] == "https://example.com/op"
+        assert result["blocks"]["bundle"]["status"] == "failed"
+        assert result["blocks"]["bundle"]["build-url"] == "https://example.com/bundle"
+        assert result["blocks"]["fbc"]["status"] == "did_not_run"
+        assert result["blocks"]["fbc"]["build-url"] is None
 
-    def test_eg_section_empty_on_success(self):
-        from scripts.gap_failure_reporter import _render_eg_build_section
+    def test_success_evidence_to_state_dict(self):
+        from scripts.gap_pr_monitor import _eg_evidence_to_state_dict
         evidence = EGBuildEvidence(
             overall_passed=True,
             operator_status="passed",
             bundle_status="passed",
             fbc_status="passed",
+            operator_build_url="https://example.com/op",
+            bundle_build_url="https://example.com/bundle",
+            fbc_build_url="https://example.com/fbc",
+            pipelinerun_url="https://example.com/pipelinerun",
+            gap_pr_commit="def456",
         )
-        assert _render_eg_build_section(evidence) == []
+        result = _eg_evidence_to_state_dict(evidence)
+        assert result["overall-status"] == "passed"
+        assert result["gap-pr-commit"] == "def456"
+        assert result["blocks"]["fbc"]["status"] == "passed"
+        assert result["blocks"]["fbc"]["build-url"] == "https://example.com/fbc"
 
-    def test_eg_section_empty_on_none(self):
-        from scripts.gap_failure_reporter import _render_eg_build_section
-        assert _render_eg_build_section(None) == []
-
-    def test_render_summary_includes_eg_section(self):
-        from scripts.gap_failure_reporter import render_summary_markdown
+    def test_state_dict_serialisable(self):
+        """The result must be JSON-serialisable for state.json."""
+        import json
+        from scripts.gap_pr_monitor import _eg_evidence_to_state_dict
         evidence = EGBuildEvidence(
             overall_passed=False,
-            operator_status="passed",
-            bundle_status="failed",
+            operator_status="failed",
+            bundle_status="did_not_run",
             fbc_status="did_not_run",
         )
-        body = render_summary_markdown(
-            [],
-            leader_pr_url="https://github.com/org/repo/pull/1",
-            eg_evidence=evidence,
-        )
-        assert "Early Gate Build" in body
-        assert ":x: **Early Gate Build Failed**" in body
+        result = _eg_evidence_to_state_dict(evidence)
+        # Must not raise
+        text = json.dumps(result, sort_keys=True)
+        assert isinstance(json.loads(text), dict)
 
-    def test_render_summary_no_eg_section_when_none(self):
-        from scripts.gap_failure_reporter import render_summary_markdown
-        body = render_summary_markdown(
-            [],
-            leader_pr_url="https://github.com/org/repo/pull/1",
-            eg_evidence=None,
-        )
-        assert "Early Gate Build" not in body
 
-    def test_render_summary_no_eg_section_when_passed(self):
+# ---------------------------------------------------------------------------
+# Integration: state_file PromoterState early_gate_builds field
+# ---------------------------------------------------------------------------
+
+class TestPromoterStateEgBuilds:
+    def test_to_dict_includes_eg_builds(self):
+        from lib.state_file import PromoterState
+        state = PromoterState()
+        state.early_gate_builds = {
+            "source": "eg-verdict-comment",
+            "overall-status": "failed",
+            "blocks": {"operator": {"status": "failed"}},
+        }
+        payload = state.to_dict()
+        assert "early-gate-builds" in payload
+        assert payload["early-gate-builds"]["overall-status"] == "failed"
+
+    def test_to_dict_omits_when_none(self):
+        from lib.state_file import PromoterState
+        state = PromoterState()
+        payload = state.to_dict()
+        assert "early-gate-builds" not in payload
+
+    def test_validate_state_preserves_eg_builds(self):
+        from lib.state_file import validate_state
+        data = {
+            "pull-requests": [],
+            "early-gate-builds": {
+                "source": "eg-verdict-comment",
+                "overall-status": "passed",
+                "blocks": {},
+            },
+        }
+        result = validate_state(data)
+        assert "early-gate-builds" in result
+        assert result["early-gate-builds"]["overall-status"] == "passed"
+
+    def test_validate_state_ignores_non_dict(self):
+        from lib.state_file import validate_state
+        data = {
+            "pull-requests": [],
+            "early-gate-builds": "not-a-dict",
+        }
+        result = validate_state(data)
+        assert "early-gate-builds" not in result
+
+
+# ---------------------------------------------------------------------------
+# Integration: EG build observation collector
+# ---------------------------------------------------------------------------
+
+class TestEgBuildObservationCollector:
+    def test_failure_produces_observations(self):
+        from lib.gap_notifications.analyze_leader_state import collect_eg_build_observations
+        state = {
+            "pull-requests": [],
+            "early-gate-builds": {
+                "source": "eg-verdict-comment",
+                "overall-status": "failed",
+                "pipelinerun-url": "https://example.com/run",
+                "gap-pr-commit": "abc123",
+                "blocks": {
+                    "operator": {"status": "passed", "build-url": "https://example.com/op"},
+                    "bundle": {"status": "failed", "build-url": "https://example.com/bundle"},
+                    "fbc": {"status": "did_not_run", "build-url": None},
+                },
+            },
+        }
+        obs = collect_eg_build_observations(
+            state, environment="stage", leader_url="https://github.com/org/repo/pull/1",
+            state_url="https://example.com/state",
+        )
+        # Only bundle (actually failed) should produce an observation;
+        # fbc (did_not_run) should NOT create a notification.
+        assert len(obs) == 1
+        assert obs[0]["component"] == "bundle"
+        assert obs[0]["status"] == "failure"
+        # All should have category build (matches dispatcher's VALID_CATEGORIES)
+        for o in obs:
+            assert o["category"] == "build"
+            assert o["repository"] == "red-hat-data-services/gated-artifacts-promoter"
+            assert "observation_id" in o
+            assert o["evidence"]["overall-status"] == "failed"
+
+    def test_success_produces_recovery_observations(self):
+        from lib.gap_notifications.analyze_leader_state import collect_eg_build_observations
+        state = {
+            "pull-requests": [],
+            "early-gate-builds": {
+                "source": "eg-verdict-comment",
+                "overall-status": "passed",
+                "blocks": {
+                    "operator": {"status": "passed"},
+                    "bundle": {"status": "passed"},
+                    "fbc": {"status": "passed"},
+                },
+            },
+        }
+        obs = collect_eg_build_observations(
+            state, environment="stage", leader_url="https://github.com/org/repo/pull/1",
+            state_url="https://example.com/state",
+        )
+        assert len(obs) == 3
+        for o in obs:
+            assert o["status"] == "success"
+            assert o["category"] == "build"
+
+    def test_absent_section_returns_empty(self):
+        from lib.gap_notifications.analyze_leader_state import collect_eg_build_observations
+        state = {"pull-requests": []}
+        obs = collect_eg_build_observations(
+            state, environment="stage", leader_url="https://github.com/org/repo/pull/1",
+            state_url="https://example.com/state",
+        )
+        assert obs == []
+
+    def test_empty_blocks_returns_empty(self):
+        from lib.gap_notifications.analyze_leader_state import collect_eg_build_observations
+        state = {
+            "pull-requests": [],
+            "early-gate-builds": {
+                "overall-status": "failed",
+                "blocks": {},
+            },
+        }
+        obs = collect_eg_build_observations(
+            state, environment="stage", leader_url="https://github.com/org/repo/pull/1",
+            state_url="https://example.com/state",
+        )
+        assert obs == []
+
+    def test_observation_ids_are_deterministic(self):
+        from lib.gap_notifications.analyze_leader_state import collect_eg_build_observations
+        state = {
+            "pull-requests": [],
+            "early-gate-builds": {
+                "overall-status": "failed",
+                "blocks": {
+                    "operator": {"status": "failed"},
+                },
+            },
+        }
+        obs1 = collect_eg_build_observations(
+            state, environment="stage", leader_url="https://github.com/org/repo/pull/1",
+            state_url="https://example.com/state",
+        )
+        obs2 = collect_eg_build_observations(
+            state, environment="stage", leader_url="https://github.com/org/repo/pull/1",
+            state_url="https://example.com/state",
+        )
+        assert obs1[0]["observation_id"] == obs2[0]["observation_id"]
+
+    def test_observation_ids_differ_by_component(self):
+        from lib.gap_notifications.analyze_leader_state import collect_eg_build_observations
+        state = {
+            "pull-requests": [],
+            "early-gate-builds": {
+                "overall-status": "failed",
+                "blocks": {
+                    "operator": {"status": "failed"},
+                    "bundle": {"status": "failed"},
+                },
+            },
+        }
+        obs = collect_eg_build_observations(
+            state, environment="stage", leader_url="https://github.com/org/repo/pull/1",
+            state_url="https://example.com/state",
+        )
+        ids = [o["observation_id"] for o in obs]
+        assert len(set(ids)) == len(ids)  # all unique
+
+
+# ---------------------------------------------------------------------------
+# render_summary_markdown no longer accepts eg_evidence
+# ---------------------------------------------------------------------------
+
+class TestRenderSummaryNoEgParam:
+    def test_render_summary_no_eg_evidence_param(self):
+        """After Phase 2, render_summary_markdown must NOT accept eg_evidence."""
         from scripts.gap_failure_reporter import render_summary_markdown
-        evidence = EGBuildEvidence(
-            overall_passed=True,
-            operator_status="passed",
-            bundle_status="passed",
-            fbc_status="passed",
-        )
-        body = render_summary_markdown(
-            [],
-            leader_pr_url="https://github.com/org/repo/pull/1",
-            eg_evidence=evidence,
-        )
-        assert "Early Gate Build Failed" not in body
+        import inspect
+        sig = inspect.signature(render_summary_markdown)
+        assert "eg_evidence" not in sig.parameters

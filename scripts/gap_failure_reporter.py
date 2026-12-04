@@ -844,48 +844,6 @@ def publish_creator_outcomes(leader_pr_url, outcomes, *, dry_run=False, gh_runne
     )
 
 
-def _render_eg_build_section(eg_evidence) -> list[str]:
-    """Render an Early Gate build status section for the failure summary.
-
-    Returns an empty list when ``eg_evidence`` is ``None`` or the build
-    passed (nothing to report).  All exceptions are caught — the section
-    is purely informational and must not break the main summary.
-    """
-    try:
-        if eg_evidence is None or eg_evidence.overall_passed:
-            return []
-
-        _STATUS_ICONS = {
-            "passed": ":white_check_mark:",
-            "failed": ":x:",
-            "did_not_run": "—",
-        }
-
-        lines: list[str] = [
-            "### Early Gate Build",
-            "",
-            ":x: **Early Gate Build Failed**",
-            "",
-            "| Block | Status | Build link |",
-            "| --- | --- | --- |",
-        ]
-        for block_name, status, url in [
-            ("Operator", eg_evidence.operator_status, eg_evidence.operator_build_url),
-            ("Bundle", eg_evidence.bundle_status, eg_evidence.bundle_build_url),
-            ("FBC", eg_evidence.fbc_status, eg_evidence.fbc_build_url),
-        ]:
-            icon = _STATUS_ICONS.get(status, status)
-            link = f"[build]({url})" if url else "—"
-            lines.append(f"| {block_name} | {icon} {status} | {link} |")
-
-        if eg_evidence.pipelinerun_url:
-            lines.extend(["", f"[PipelineRun]({eg_evidence.pipelinerun_url})"])
-        lines.append("")
-        return lines
-    except Exception:
-        return []
-
-
 def render_summary_markdown(
     rows: Sequence[ChildFailureRow],
     *,
@@ -893,7 +851,6 @@ def render_summary_markdown(
     generated_at: str | None = None,
     creator_outcomes: Sequence[dict[str, str]] = (),
     tracking: dict | None = None,
-    eg_evidence: Any | None = None,
 ) -> str:
     from lib.gap_notifications.lookup_tools import tracking_cell
     stamp = generated_at or utc_now_stamp()
@@ -915,14 +872,6 @@ def render_summary_markdown(
         "``merge-failure`` / ``build-pending`` rows leave Build links blank.",
         "",
     ]
-    # --- Early Gate build evidence (fail-safe) ---
-    try:
-        eg_lines = _render_eg_build_section(eg_evidence)
-        if eg_lines:
-            lines.extend(eg_lines)
-    except Exception:
-        pass  # EG section is purely informational; never break the summary.
-
     if creator_outcomes:
         lines.extend([render_creator_outcomes(creator_outcomes), ""])
     if not rows:
@@ -1111,7 +1060,6 @@ def report_for_leader(
     reuse_monitor_evidence: bool = False,
     tracking: dict | None = None,
     allow_archived: bool = False,
-    eg_evidence: Any | None = None,
 ) -> ReporterResult:
     """Update the maintained summary, preserving finalized records unless explicitly requested."""
     run = gh_runner or _run_gh
@@ -1141,8 +1089,7 @@ def report_for_leader(
         print(f"WARNING: ignoring invalid creator-outcomes in {path}; creator section omitted.", file=sys.stderr)
         creator_outcomes = []
     body = render_summary_markdown(rows, leader_pr_url=leader_pr_url,
-                                   creator_outcomes=creator_outcomes, tracking=tracking,
-                                   eg_evidence=eg_evidence)
+                                   creator_outcomes=creator_outcomes, tracking=tracking)
     comment_id, created, updated = upsert_leader_summary_comment(
         leader_pr_url, body, dry_run=dry_run, gh_runner=run
     )

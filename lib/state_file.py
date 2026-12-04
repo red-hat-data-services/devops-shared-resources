@@ -190,6 +190,7 @@ class PromoterState:
     early_gate_trigger_pending_batch: str | None = None
     early_gate_retry_count: int = 0
     early_gate_retry_batch: str | None = None
+    early_gate_builds: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -209,6 +210,8 @@ class PromoterState:
             payload["early-gate-retry-count"] = self.early_gate_retry_count
         if self.early_gate_retry_batch is not None:
             payload["early-gate-retry-batch"] = self.early_gate_retry_batch
+        if self.early_gate_builds is not None:
+            payload["early-gate-builds"] = self.early_gate_builds
         return payload
 
     def to_json(self, *, indent: int = 2) -> str:
@@ -396,6 +399,10 @@ def validate_state(data: Any) -> dict[str, Any]:
         if not isinstance(retry_batch, str) or not EARLY_GATE_BATCH_ID_RE.fullmatch(retry_batch):
             raise StateFileError("early-gate-retry-batch must be a 64-character lowercase SHA-256 hex value")
         normalized["early-gate-retry-batch"] = retry_batch
+    # Preserve optional early-gate-builds evidence section (Phase 2).
+    eg_builds = data.get("early-gate-builds")
+    if eg_builds is not None and isinstance(eg_builds, dict):
+        normalized["early-gate-builds"] = eg_builds
     if LIFECYCLE_KEY in data:
         try:
             retired_outcome(data)

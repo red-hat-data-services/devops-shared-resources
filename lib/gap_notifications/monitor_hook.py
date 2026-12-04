@@ -117,6 +117,18 @@ def notify_after_publish(payload, *, accepted_urls, config=None, leader_url=None
         from lib.gap_notifications.notify_tools import routing_target
         target = routing_target(config.jira_environment, config.channel)
         observations = collector(filtered, environment=target.scope, leader_url=leader_url, state_url=link)
+        # Collect Early Gate build observations from state.json (fail-safe).
+        # Validate EG observations independently before appending so a bad
+        # EG observation cannot crash validation for child PR notifications.
+        try:
+            from lib.gap_notifications.analyze_leader_state import collect_eg_build_observations
+            eg_observations = collect_eg_build_observations(
+                filtered, environment=target.scope, leader_url=leader_url, state_url=link,
+            )
+            validate_observations(eg_observations, **target.options)
+            observations.extend(eg_observations)
+        except Exception:
+            _logger.warning("EG build observation collection failed", exc_info=True)
         from lib.gap_notifications.bulk_aggregation import aggregate_bulk_build_failures
         observations = aggregate_bulk_build_failures(
             observations, jira_environment=target.name, channel=target.channel

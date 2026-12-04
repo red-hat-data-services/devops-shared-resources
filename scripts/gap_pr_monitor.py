@@ -1747,6 +1747,30 @@ def post_leader_success(
     )
 
 
+def _eg_evidence_to_state_dict(evidence) -> dict[str, Any]:
+    """Convert EGBuildEvidence to a dict for state.json serialization."""
+    return {
+        "source": "eg-verdict-comment",
+        "gap-pr-commit": evidence.gap_pr_commit,
+        "overall-status": "passed" if evidence.overall_passed else "failed",
+        "pipelinerun-url": evidence.pipelinerun_url,
+        "blocks": {
+            "operator": {
+                "status": evidence.operator_status,
+                "build-url": evidence.operator_build_url,
+            },
+            "bundle": {
+                "status": evidence.bundle_status,
+                "build-url": evidence.bundle_build_url,
+            },
+            "fbc": {
+                "status": evidence.fbc_status,
+                "build-url": evidence.fbc_build_url,
+            },
+        },
+    }
+
+
 def _collect_eg_evidence_from_leader(
     leader_pr_url: str,
     *,
@@ -1783,7 +1807,6 @@ def _post_leader_failure_summary(
     gh_runner: Callable[[Sequence[str]], str] | None = None,
     tracking: dict | None = None,
     finalized: bool = False,
-    eg_evidence=None,
 ) -> None:
     """Upsert the Leader failure/pending/closed summary comment (best-effort).
 
@@ -1804,7 +1827,6 @@ def _post_leader_failure_summary(
         reuse_monitor_evidence=build_status_source() == "konflux",
         tracking=tracking,
         allow_archived=finalized,
-        eg_evidence=eg_evidence,
     )
     prefix = "[dry-run] " if dry_run else ""
     action = "create" if summary.created else ("update" if summary.updated else "noop")
@@ -2042,6 +2064,24 @@ def run_monitor_publish_and_signal(
     if not publish:
         return result
 
+    # --- Write Early Gate build evidence to state.json (fail-safe) ---
+    if leader_pr_url and not dry_run:
+        try:
+            eg_evidence = _collect_eg_evidence_from_leader(
+                leader_pr_url, gh_runner=gh_runner
+            )
+            if eg_evidence is not None:
+                eg_state = _eg_evidence_to_state_dict(eg_evidence)
+                current_state = load_state(result.state_path)
+                current_state["early-gate-builds"] = eg_state
+                save_state(result.state_path, current_state)
+        except Exception:
+            # EG evidence is best-effort; never disrupt the monitor flow.
+            print(
+                "WARNING: failed to write EG build evidence to state.json",
+                file=sys.stderr,
+            )
+
     branch = (head_ref or "").strip() or current_git_branch(
         repo_root, git_runner=git_runner
     )
@@ -2191,8 +2231,6 @@ def run_monitor_publish_and_signal(
     # summary comment so the table matches this run's state.json.
     # Best-effort — never fail the gate run.
     if leader_url:
-        # Collect Early Gate build evidence from Leader PR comments (best-effort).
-        eg_evidence = _collect_eg_evidence_from_leader(leader_url, gh_runner=gh_runner)
         try:
             _post_leader_failure_summary(
                 leader_pr_url=leader_url,
@@ -2203,7 +2241,6 @@ def run_monitor_publish_and_signal(
                 dry_run=dry_run,
                 gh_runner=gh_runner,
                 tracking=notification_tracking,
-                eg_evidence=eg_evidence,
             )
         except Exception as exc:  # noqa: BLE001 — summary must not fail the gate
             print(
