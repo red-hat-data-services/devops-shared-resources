@@ -19,12 +19,15 @@ transaction.
 from __future__ import annotations
 
 import copy
+import logging
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
 import re
 import sys
 from urllib.parse import quote, urlsplit
+
+_logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -114,6 +117,18 @@ def notify_after_publish(payload, *, accepted_urls, config=None, leader_url=None
         from lib.gap_notifications.notify_tools import routing_target
         target = routing_target(config.jira_environment, config.channel)
         observations = collector(filtered, environment=target.scope, leader_url=leader_url, state_url=link)
+        # Collect Early Gate build observations from state.json (fail-safe).
+        # Validate EG observations independently before appending so a bad
+        # EG observation cannot crash validation for child PR notifications.
+        try:
+            from lib.gap_notifications.analyze_leader_state import collect_eg_build_observations
+            eg_observations = collect_eg_build_observations(
+                filtered, environment=target.scope, leader_url=leader_url, state_url=link,
+            )
+            validate_observations(eg_observations, **target.options)
+            observations.extend(eg_observations)
+        except Exception:
+            _logger.warning("EG build observation collection failed", exc_info=True)
         from lib.gap_notifications.bulk_aggregation import aggregate_bulk_build_failures
         observations = aggregate_bulk_build_failures(
             observations, jira_environment=target.name, channel=target.channel
@@ -210,3 +225,23 @@ def notify_after_publish(payload, *, accepted_urls, config=None, leader_url=None
         result = {"status": "error", "error_type": type(exc).__name__}
         print("WARNING: GAP notifications isolated failure: " + type(exc).__name__, file=sys.stderr)
         return result
+
+
+def collect_eg_build_evidence(comments):
+    """Extract Early Gate build evidence from Leader PR comments.
+
+    Returns an ``EGBuildEvidence`` instance when a verdict comment is found,
+    or ``None`` otherwise.  All exceptions are caught and logged — this
+    function never raises.
+
+    Parameters
+    ----------
+    comments : list[dict]
+        Issue comments from the Leader PR, each with at least a ``body`` key.
+    """
+    try:
+        from lib.gap_eg_build_evidence import find_latest_eg_verdict
+        return find_latest_eg_verdict(comments)
+    except Exception:
+        _logger.warning("EG build evidence collection failed", exc_info=True)
+        return None

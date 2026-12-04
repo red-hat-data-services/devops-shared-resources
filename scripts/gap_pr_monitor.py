@@ -1747,6 +1747,56 @@ def post_leader_success(
     )
 
 
+def _eg_evidence_to_state_dict(evidence) -> dict[str, Any]:
+    """Convert EGBuildEvidence to a dict for state.json serialization."""
+    return {
+        "source": "eg-verdict-comment",
+        "gap-pr-commit": evidence.gap_pr_commit,
+        "overall-status": "passed" if evidence.overall_passed else "failed",
+        "pipelinerun-url": evidence.pipelinerun_url,
+        "blocks": {
+            "operator": {
+                "status": evidence.operator_status,
+                "build-url": evidence.operator_build_url,
+            },
+            "bundle": {
+                "status": evidence.bundle_status,
+                "build-url": evidence.bundle_build_url,
+            },
+            "fbc": {
+                "status": evidence.fbc_status,
+                "build-url": evidence.fbc_build_url,
+            },
+        },
+    }
+
+
+def _collect_eg_evidence_from_leader(
+    leader_pr_url: str,
+    *,
+    gh_runner: Callable[[Sequence[str]], str] | None = None,
+):
+    """Fetch Leader PR comments and extract Early Gate build evidence.
+
+    Returns an ``EGBuildEvidence`` instance or ``None``.  All exceptions
+    are caught — this helper is best-effort and must never disrupt the
+    failure summary or gate decisions.
+    """
+    try:
+        from scripts.gap_failure_reporter import list_issue_comments
+        from lib.gap_notifications.monitor_hook import collect_eg_build_evidence
+        comments = list_issue_comments(leader_pr_url, gh_runner=gh_runner)
+        return collect_eg_build_evidence(comments)
+    except (SystemExit, KeyboardInterrupt):
+        raise
+    except BaseException as exc:
+        print(
+            f"WARNING: EG build evidence collection skipped for {leader_pr_url}: {exc}",
+            file=sys.stderr,
+        )
+        return None
+
+
 def _post_leader_failure_summary(
     *,
     leader_pr_url: str,
@@ -2013,6 +2063,24 @@ def run_monitor_publish_and_signal(
 
     if not publish:
         return result
+
+    # --- Write Early Gate build evidence to state.json (fail-safe) ---
+    if leader_pr_url and not dry_run:
+        try:
+            eg_evidence = _collect_eg_evidence_from_leader(
+                leader_pr_url, gh_runner=gh_runner
+            )
+            if eg_evidence is not None:
+                eg_state = _eg_evidence_to_state_dict(eg_evidence)
+                current_state = load_state(result.state_path)
+                current_state["early-gate-builds"] = eg_state
+                save_state(result.state_path, current_state)
+        except Exception:
+            # EG evidence is best-effort; never disrupt the monitor flow.
+            print(
+                "WARNING: failed to write EG build evidence to state.json",
+                file=sys.stderr,
+            )
 
     branch = (head_ref or "").strip() or current_git_branch(
         repo_root, git_runner=git_runner
