@@ -45,6 +45,7 @@ def main(argv=None, *, environ=None, jira_factory=None, slack_factory=None, stdo
     parser.add_argument("--transition-id", help="Explicit verified transition to done for the selected Jira environment")
     parser.add_argument("--team-tagging", choices=("enabled", "disabled"), default="disabled",
                         help="Load ownership mappings and tag Jira components plus Slack teams")
+    parser.add_argument("--slack-webhook", help="Slack incoming webhook URL for plain-text notifications (Build Buddy compatible)")
     parser.add_argument("--transition-fields", default="{}", help="JSON fields required for closure")
     parser.add_argument("--resolve-receipt", help="JSON file containing task_id and operator-attested receipt/reason")
     args = parser.parse_args(argv)
@@ -57,7 +58,8 @@ def main(argv=None, *, environ=None, jira_factory=None, slack_factory=None, stdo
             return 1
         destination = jira_target_from_url(env.get("GAP_JIRA_URL", STAGING_JIRA_ORIGIN))
         channel = configured_channel(env.get("GAP_SLACK_CHANNEL", ""))
-        route = routing_target(destination.name, channel)
+        webhook_url = getattr(args, "slack_webhook", None) or env.get("GAP_SLACK_WEBHOOK")
+        route = routing_target(destination.name, channel, webhook_url=webhook_url)
         asserted = jira_target_from_url(args.jira_url) if args.jira_url is not None else destination
         if asserted != destination or args.project != "RHAI" or (args.channel is not None and args.channel != channel):
             raise ValueError("destination must match the selected Jira environment and fixed project and configured channel")
@@ -132,7 +134,8 @@ def main(argv=None, *, environ=None, jira_factory=None, slack_factory=None, stdo
                 )
             result = Dispatcher(ledger, jira, slack, transition_id=args.transition_id,
                                 transition_fields=fields, trial_id=args.trial_id,
-                                ownership=ownership, **route.options).run(observations, receipt=receipt)
+                                ownership=ownership, webhook_url=webhook_url,
+                                **route.options).run(observations, receipt=receipt)
             summary = {"dry_run": False, "registry_version": 2,
                        "incidents": len({t["incident_key"] for t in result.get("outbox", [])}),
                        "deliveries": [{"id": t["id"], "system": t["system"], "state": t["state"],

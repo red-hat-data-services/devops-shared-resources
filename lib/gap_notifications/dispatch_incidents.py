@@ -434,9 +434,9 @@ def _bulk_component_identity(item):
 
 class Dispatcher:
     """Single writer only: Jira properties are not compare-and-swap locks."""
-    def __init__(self, ledger, jira, slack, *, transition_id=None, transition_fields=None, trial_id="default", jira_environment="stage", channel=None, ownership=None):
+    def __init__(self, ledger, jira, slack, *, transition_id=None, transition_fields=None, trial_id="default", jira_environment="stage", channel=None, ownership=None, webhook_url=None):
         self.ownership = ownership
-        self.target = routing_target(jira_environment, channel)
+        self.target = routing_target(jira_environment, channel, webhook_url=webhook_url)
         if getattr(jira, "base_url", self.target.url) != self.target.url:
             raise ValueError("Jira adapter environment mismatch")
         bind_trial({}, trial_id, **self.target.options)
@@ -785,6 +785,30 @@ class Dispatcher:
             # No raw exception text, no core state/intent/delivery changes.
             task["presentation_warning"] = "discussion_projection_unavailable"
 
+    @staticmethod
+    def _webhook_post(webhook_url, text, *, thread_ts=None):
+        """POST plain-text message to a Slack incoming webhook.
+
+        Webhooks deliver ``{text: ...}`` as simple mrkdwn, which is compatible
+        with both Slack's native rendering and Build Buddy Workflow Builder
+        keyword matching.  ``@handle`` mentions in plain text auto-resolve via
+        the webhook (no Block Kit blocks needed).
+        """
+        import urllib.request
+
+        payload = {"text": text}
+        if thread_ts:
+            payload["thread_ts"] = thread_ts
+        data = json.dumps(payload).encode("utf-8")
+        req = urllib.request.Request(
+            webhook_url,
+            data=data,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            resp.read()
+
     def _slack(self, task, key, state):
         obs, event = task["observation"], _event(task["observation"])
         delivery = state["delivery"]
@@ -794,6 +818,43 @@ class Dispatcher:
             delivery["last_event"] = event
             self._put(key, state)
             return  # No unrelated recovery root.
+        # Webhook mode: simple HTTP POST with {text: message} for Build Buddy
+        # compatibility.  Falls back to chat.postMessage when no webhook is set.
+        if self.target.webhook_url:
+            # For webhook mode, ownership must be in the plain text since there
+            # are no Block Kit blocks.  Resolve the team handle and pass it to
+            # the template so the rendered text includes @team mentions.
+            owning_team = self.ownership.team_for(obs) if self.ownership else None
+            text = slack_message(obs, jira_url=f"{self.target.url}/browse/{key}", reply=delivery["root"] is not None,
+                                 owning_team=owning_team, **self.target.options)
+            thread_ts = (delivery["root"] or {}).get("ts")
+            intent = {"id": str(uuid.uuid4()), "event_id": event, "outcome": obs["status"], "state": "inflight"}
+            delivery["intent"] = intent
+            _bounded(state)
+            self._put(key, state)
+            task.update(operation="slack_webhook", delivery_id=intent["id"])
+            self._save()
+            try:
+                self._webhook_post(self.target.webhook_url, text, thread_ts=thread_ts)
+            except Exception:
+                delivery["intent"]["state"] = "rejected"
+                self._put(key, state)
+                raise RegistryHold("Webhook delivery failed") from None
+            # Webhook responses do not include a message ts, so create a
+            # synthetic receipt using the current epoch to satisfy the
+            # receipt schema while still recording that delivery occurred.
+            now = time.time()
+            synthetic_ts = f"{int(now)}.{int((now % 1) * 1000000):06d}"
+            result = {"channel": self.target.channel, "ts": synthetic_ts}
+            task["slack_receipt"] = result
+            self._save()
+            if not delivery["root"]:
+                delivery["root"] = result
+            delivery.update(last_event=event, intent=None)
+            self._put(key, state)
+            return
+
+        # Non-webhook path: ownership goes through Block Kit blocks, not text.
         text = slack_message(obs, jira_url=f"{self.target.url}/browse/{key}", reply=delivery["root"] is not None,
                              **self.target.options)
         options = ({"blocks": self.ownership.blocks(obs, text, root=delivery["root"] is None)}
