@@ -818,13 +818,15 @@ class Dispatcher:
             delivery["last_event"] = event
             self._put(key, state)
             return  # No unrelated recovery root.
-        owning_team = self.ownership.team_for(obs) if self.ownership and hasattr(self.ownership, "team_for") else None
-        text = slack_message(obs, jira_url=f"{self.target.url}/browse/{key}", reply=delivery["root"] is not None,
-                             owning_team=owning_team, **self.target.options)
-
         # Webhook mode: simple HTTP POST with {text: message} for Build Buddy
         # compatibility.  Falls back to chat.postMessage when no webhook is set.
         if self.target.webhook_url:
+            # For webhook mode, ownership must be in the plain text since there
+            # are no Block Kit blocks.  Resolve the team handle and pass it to
+            # the template so the rendered text includes @team mentions.
+            owning_team = self.ownership.team_for(obs) if self.ownership else None
+            text = slack_message(obs, jira_url=f"{self.target.url}/browse/{key}", reply=delivery["root"] is not None,
+                                 owning_team=owning_team, **self.target.options)
             thread_ts = (delivery["root"] or {}).get("ts")
             intent = {"id": str(uuid.uuid4()), "event_id": event, "outcome": obs["status"], "state": "inflight"}
             delivery["intent"] = intent
@@ -852,6 +854,9 @@ class Dispatcher:
             self._put(key, state)
             return
 
+        # Non-webhook path: ownership goes through Block Kit blocks, not text.
+        text = slack_message(obs, jira_url=f"{self.target.url}/browse/{key}", reply=delivery["root"] is not None,
+                             **self.target.options)
         options = ({"blocks": self.ownership.blocks(obs, text, root=delivery["root"] is None)}
                    if self.ownership else {})
         intent = {"id": str(uuid.uuid4()), "event_id": event, "outcome": obs["status"], "state": "inflight"}
