@@ -1007,3 +1007,99 @@ def test_adapter_origin_must_match_explicit_environment(tmp_path):
     assert not jira.calls and not slack.calls
 
 CHANNEL = "C0883L8FARE"
+
+
+# ---------------------------------------------------------------------------
+# Webhook Slack notification tests
+# ---------------------------------------------------------------------------
+
+class _WebhookCapture:
+    """Capture webhook POST calls for testing."""
+    def __init__(self, *, fail=False):
+        self.calls = []
+        self.fail = fail
+
+    def __call__(self, url, text, *, thread_ts=None):
+        self.calls.append({"url": url, "text": text, "thread_ts": thread_ts})
+        if self.fail:
+            raise ConnectionError("webhook POST failed")
+
+
+def test_webhook_mode_posts_plain_text(tmp_path):
+    """When webhook_url is set, _slack uses webhook POST instead of chat.postMessage."""
+    jira, slack = Jira(), Slack()
+    webhook = _WebhookCapture()
+    runner = Dispatcher(
+        Ledger(tmp_path / "wh.json"), jira, slack,
+        trial_id="trial", transition_id="41",
+        transition_fields={"resolution": {"id": "10000"}},
+        webhook_url="https://hooks.slack.com/services/T00/B00/xxx",
+    )
+    # Monkeypatch the static webhook method
+    runner._webhook_post = staticmethod(webhook)
+    result = runner.run([observation()])
+    # Webhook was called, Slack API (chat.postMessage) was NOT
+    assert len(webhook.calls) == 1
+    assert webhook.calls[0]["url"] == "https://hooks.slack.com/services/T00/B00/xxx"
+    assert len(slack.calls) == 0
+    # Delivery was recorded
+    task = result["outbox"][0]
+    assert task["state"] == "confirmed"
+    assert task["operation"] == "slack_webhook"
+    assert "slack_receipt" in task
+
+
+def test_webhook_mode_includes_thread_ts_on_reply(tmp_path):
+    """Thread replies via webhook include thread_ts from previous delivery root."""
+    jira, slack = Jira(), Slack()
+    webhook = _WebhookCapture()
+    runner = Dispatcher(
+        Ledger(tmp_path / "wh2.json"), jira, slack,
+        trial_id="trial", transition_id="41",
+        transition_fields={"resolution": {"id": "10000"}},
+        webhook_url="https://hooks.slack.com/services/T00/B00/xxx",
+    )
+    runner._webhook_post = staticmethod(webhook)
+    # First failure: creates Jira issue + sends initial Slack
+    runner.run([observation(oid="ev1")])
+    assert len(webhook.calls) == 1
+    assert webhook.calls[0]["thread_ts"] is None  # First message, no thread
+
+    # Second failure: should thread under the first
+    runner.run([observation(oid="ev2")])
+    assert len(webhook.calls) == 2
+    assert webhook.calls[1]["thread_ts"] is not None  # Threaded reply
+
+
+def test_webhook_fallback_to_chat_post_message(tmp_path):
+    """When webhook_url is None, existing chat.postMessage path is used."""
+    jira, slack = Jira(), Slack()
+    runner = Dispatcher(
+        Ledger(tmp_path / "nwh.json"), jira, slack,
+        trial_id="trial", transition_id="41",
+        transition_fields={"resolution": {"id": "10000"}},
+        webhook_url=None,
+    )
+    result = runner.run([observation()])
+    # Slack API was used (not webhook)
+    assert len(slack.calls) == 1
+    task = result["outbox"][0]
+    assert task["state"] == "confirmed"
+    assert task["operation"] == "slack"
+
+
+def test_webhook_failure_records_rejection(tmp_path):
+    """When webhook POST fails, delivery intent is marked rejected."""
+    jira, slack = Jira(), Slack()
+    webhook = _WebhookCapture(fail=True)
+    runner = Dispatcher(
+        Ledger(tmp_path / "whfail.json"), jira, slack,
+        trial_id="trial", transition_id="41",
+        transition_fields={"resolution": {"id": "10000"}},
+        webhook_url="https://hooks.slack.com/services/T00/B00/xxx",
+    )
+    runner._webhook_post = staticmethod(webhook)
+    result = runner.run([observation()])
+    task = result["outbox"][0]
+    # Webhook failure should leave task in non-confirmed state
+    assert task["state"] != "confirmed"

@@ -72,6 +72,7 @@ def configured_channel(channel=None):
 class RoutingTarget:
     jira: JiraTarget
     channel: str
+    webhook_url: str | None = None
 
     def __getattr__(self, name):
         return getattr(self.jira, name)
@@ -85,8 +86,8 @@ class RoutingTarget:
         return {**self.jira.options, "channel": self.channel}
 
 
-def routing_target(name="stage", channel=None):
-    return RoutingTarget(jira_target(name), configured_channel(channel))
+def routing_target(name="stage", channel=None, webhook_url=None):
+    return RoutingTarget(jira_target(name), configured_channel(channel), webhook_url=webhook_url)
 
 
 def jira_target(name="stage"):
