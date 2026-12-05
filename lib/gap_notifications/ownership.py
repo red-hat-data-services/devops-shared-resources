@@ -143,6 +143,15 @@ class OwnershipPolicy:
                  self._lookup(self.jira, observation.get('component'), self.default_jira))
         return {'components': [{'name': name} for name in names]}
 
+    def team_for(self, observation):
+        """Return the Slack team handle for the observation's component or repository."""
+        if observation.get('category') in {'conflict', 'feasibility'}:
+            return self.repository_teams.get(
+                _repository(observation.get('repository')),
+                self.teams.get('default'),
+            )
+        return self._lookup(self.teams, observation.get('component'), self.teams.get('default'))
+
     def blocks(self, observation, text, *, root=False):
         """Integrate displayed ownership with the summary without parsing mentions."""
         blocks = []
