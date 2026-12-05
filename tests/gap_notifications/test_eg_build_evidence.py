@@ -646,6 +646,13 @@ class TestEgBuildObservationCollector:
             assert o["repository"] == "red-hat-data-services/gated-artifacts-promoter"
             assert "observation_id" in o
             assert o["evidence"]["overall-status"] == "failed"
+            # Template-expected field names
+            assert o["evidence"]["reason"] == "EG bundle block: failed"
+            assert o["evidence"]["build_url"] == "https://example.com/bundle"
+            assert o["evidence"]["head-sha"] == "abc123"
+            assert o["evidence"]["leader_url"] == "https://github.com/org/repo/pull/1"
+            assert o["evidence"]["selected-run"]["pipeline"] == "early-gate-bundle"
+            assert o["evidence"]["selected-run"]["reason"] == "EG bundle block failed"
 
     def test_success_produces_recovery_observations(self):
         from lib.gap_notifications.analyze_leader_state import collect_eg_build_observations
@@ -669,6 +676,12 @@ class TestEgBuildObservationCollector:
         for o in obs:
             assert o["status"] == "success"
             assert o["category"] == "build"
+            # Template-expected fields present in recovery observations too
+            assert "reason" in o["evidence"]
+            assert "build_url" in o["evidence"]
+            assert "leader_url" in o["evidence"]
+            assert "selected-run" in o["evidence"]
+            assert o["evidence"]["leader_url"] == "https://github.com/org/repo/pull/1"
 
     def test_absent_section_returns_empty(self):
         from lib.gap_notifications.analyze_leader_state import collect_eg_build_observations
