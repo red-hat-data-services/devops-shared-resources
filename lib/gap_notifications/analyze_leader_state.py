@@ -417,14 +417,20 @@ def collect_eg_build_observations(
             "component": block_name,
             "status": obs_status,
             "evidence": {
-                "build-url": block_data.get("build-url"),
+                "reason": f"EG {block_name} block: {status}",
+                "build_url": block_data.get("build-url"),
+                "head-sha": eg_builds.get("gap-pr-commit"),
+                "leader_url": leader_url,
                 "pipelinerun-url": eg_builds.get("pipelinerun-url"),
-                "gap-pr-commit": eg_builds.get("gap-pr-commit"),
                 "overall-status": overall,
+                "selected-run": {
+                    "pipeline": f"early-gate-{block_name}",
+                    "reason": f"EG {block_name} block {status}",
+                },
             },
         }
         # observation_id using same pattern as child PR observations,
-        # plus status and gap-pr-commit to avoid collision between
+        # plus status and head-sha to avoid collision between
         # failure and recovery observations for the same block.
         identity = {
             k: v
@@ -440,7 +446,7 @@ def collect_eg_build_observations(
                 "status",
             )
         }
-        identity["gap_pr_commit"] = eg_builds.get("gap-pr-commit", "")
+        identity["head-sha"] = eg_builds.get("gap-pr-commit", "")
         observation["observation_id"] = _observation_id(identity)
         observations.append(observation)
 
