@@ -89,10 +89,10 @@ _run_gh = gpm._run_gh
 
 # Child check descriptions after both EG build + test are terminal (phase-1).
 CHILD_EG_SUCCESS_DESCRIPTION = (
-    "GAP: Early Gate build+tests passed — cleared for auto-merge"
+    "GAP: EG build passed, tests executed — cleared for auto-merge"
 )
 CHILD_EG_FAILURE_DESCRIPTION = (
-    "GAP: Early Gate build/tests failed — merge blocked"
+    "GAP: EG build failed — merge blocked"
 )
 
 # HTML markers used by rhods-ci-bot terminal EG reports.
@@ -608,16 +608,14 @@ def decide_overall_from_comments(
             snapshot,
         )
 
-    pair = early_gate_pair_overall(working)
-    assert pair in {GATE_STATUS_SUCCESS, GATE_STATUS_FAILURE}
-    if pair == GATE_STATUS_SUCCESS:
-        new_overall = OVERALL_STATUS_SUCCESS
-    elif (not get_gate_required(working, GATE_EARLY_GATE_BUILD)
-          and not get_gate_required(working, GATE_EARLY_GATE_TEST)):
-        # Neither EG gate is required — treat pair failure as informational.
-        new_overall = OVERALL_STATUS_SUCCESS
-    else:
-        new_overall = OVERALL_STATUS_FAILURE
+    # Per-gate required check: required gates must pass; non-required only
+    # need to conclude.
+    new_overall = OVERALL_STATUS_SUCCESS
+    for gid in (GATE_EARLY_GATE_BUILD, GATE_EARLY_GATE_TEST):
+        if get_gate_required(working, gid):
+            if get_gate_status(working, gid) != GATE_STATUS_SUCCESS:
+                new_overall = OVERALL_STATUS_FAILURE
+                break
     reason = (
         f"EG concluded "
         f"(build={snapshot[GATE_EARLY_GATE_BUILD]} via {build_src}; "
@@ -885,13 +883,19 @@ def run_early_gate_results(
                     f"(evidence_commit={evidence_commit[:8]}.. != "
                     f"leader_commit={leader_commit[:8]}..)"
                 )
-            elif (not get_gate_required(payload, GATE_EARLY_GATE_BUILD)
-                  and not get_gate_required(payload, GATE_EARLY_GATE_TEST)):
-                new_overall = OVERALL_STATUS_SUCCESS
-                reason = (
-                    f"EG fallback: unscoped search found newer success; "
-                    f"remaining EG failures are not required"
+            else:
+                # Per-gate: only required gate failures block overall.
+                all_required_ok = all(
+                    get_gate_status(payload, gid) == GATE_STATUS_SUCCESS
+                    for gid in (GATE_EARLY_GATE_BUILD, GATE_EARLY_GATE_TEST)
+                    if get_gate_required(payload, gid)
                 )
+                if all_required_ok:
+                    new_overall = OVERALL_STATUS_SUCCESS
+                    reason = (
+                        f"EG fallback: unscoped search found newer success; "
+                        f"remaining EG failures are not required"
+                    )
             gate_snap = {
                 GATE_EARLY_GATE_BUILD: get_gate_status(payload, GATE_EARLY_GATE_BUILD),
                 GATE_EARLY_GATE_TEST: get_gate_status(payload, GATE_EARLY_GATE_TEST),
