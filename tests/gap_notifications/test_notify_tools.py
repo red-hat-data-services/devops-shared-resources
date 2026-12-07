@@ -626,7 +626,7 @@ class SlackNotifierTests(unittest.TestCase):
             factory.reset_mock()
             self.assertIs(notifier.send("hello", thread_ts="1.1", client_msg_id="msg-1"), receipt)
             factory.assert_called_once_with("dummy-token", session=session, timeout=11)
-            client.post_message.assert_called_once_with("C123", "hello", thread_ts="1.1", client_msg_id="msg-1")
+            client.post_message.assert_called_once_with("C123", "hello", thread_ts="1.1", client_msg_id="msg-1", link_names=False)
             self.assertNotIn("token", repr(notifier))
 
             # Facade must not swallow/reclassify the underlying error instance.
