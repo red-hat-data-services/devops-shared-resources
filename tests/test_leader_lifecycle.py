@@ -43,7 +43,7 @@ def payload(status="build-pending"):
         "creator-outcomes": [],
         "promotion-gates": [
             {"id": "component-builds", "status": "pending", "required": True},
-            {"id": "early-gate-build", "status": "pending", "required": False},
+            {"id": "early-gate-build", "status": "pending", "required": True},
             {"id": "early-gate-test", "status": "pending", "required": False},
         ],
     }
@@ -1166,16 +1166,16 @@ def test_active_monitor_still_refreshes_receipts_and_retriggers_eg(git_leader, m
 @pytest.mark.parametrize("builds,eg_build,eg_test,expected", [
     ("failure", "pending", "pending", False),   # builds fail
     ("pending", "success", "success", False),   # builds pending
-    ("success", "failure", "pending", True),    # EG build failure → pair concluded → not required → ready
-    ("success", "success", "failure", True),    # EG concluded (both terminal) → not required → ready
-    ("success", "success", "pending", False),   # EG not concluded → must wait (PR #172 fix)
-    ("success", "success", "success", True),    # EG concluded → not required → ready
+    ("success", "failure", "pending", False),   # EG build failure → build required → blocked
+    ("success", "success", "failure", True),    # EG build passed (required), test failed (not required) → ready
+    ("success", "success", "pending", False),   # EG not concluded → must wait
+    ("success", "success", "success", True),    # EG concluded → all gates pass → ready
 ])
 def test_child_approval_requires_successful_batch_and_eg(builds, eg_build, eg_test, expected):
     data = payload("success")
     for gate, status in zip(data["promotion-gates"], [builds, eg_build, eg_test]):
         gate["status"] = status
-    # EG gates are not required by default but EG must still conclude first.
+    # EG build is required by default; EG test is not (only needs to conclude).
     assert children_ready_for_success_status(data) is expected
 
 

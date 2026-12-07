@@ -424,7 +424,7 @@ def test_decide_noop_when_eg_already_terminal() -> None:
     payload = {
         "promotion-gates": [
             {"id": "component-builds", "required": True, "status": "success"},
-            {"id": "early-gate-build", "required": False, "status": "success"},
+            {"id": "early-gate-build", "required": True, "status": "success"},
             {"id": "early-gate-test", "required": False, "status": "success"},
         ]
     }
@@ -1268,7 +1268,7 @@ def test_failed_eg_can_recover_after_a_successful_rerun():
     """Keeping a failed Leader open must allow newer EG evidence to recover it."""
     payload = {"promotion-gates": [
         {"id": "component-builds", "status": "success", "required": True},
-        {"id": "early-gate-build", "status": "failure", "required": False},
+        {"id": "early-gate-build", "status": "failure", "required": True},
         {"id": "early-gate-test", "status": "failure", "required": False},
     ]}
     outcome, _, _ = eg.decide_overall_from_comments(
@@ -1287,7 +1287,11 @@ def test_failed_eg_can_recover_after_a_successful_rerun():
 
 def test_decide_overall_success_when_eg_fails_but_not_required() -> None:
     """EG pair failure should not block overall when neither gate is required."""
+    from lib.gap_promotion_gates import set_gate_required
     payload = _eg_ready_payload()
+    # Override both gates to not required for this scenario.
+    eg.ensure_promotion_gates(payload)
+    set_gate_required(payload, "early-gate-build", False)
     overall, reason, snap = eg.decide_overall_from_comments(
         comments=[
             _bot_comment(FAILED_BARE_MARKER, cid=9),
@@ -1295,7 +1299,7 @@ def test_decide_overall_success_when_eg_fails_but_not_required() -> None:
         ],
         payload=payload,
     )
-    # Neither EG gate is required (default), so overall should be success.
+    # Neither EG gate is required, so overall should be success.
     assert overall == "success"
     assert "EG concluded" in reason
     assert snap["early-gate-build"] == "failure"
@@ -1303,11 +1307,8 @@ def test_decide_overall_success_when_eg_fails_but_not_required() -> None:
 
 
 def test_decide_overall_failure_when_eg_required_and_fails() -> None:
-    """When EG gates are required, failure must block overall."""
+    """When EG build is required (default), failure must block overall."""
     payload = _eg_ready_payload()
-    from lib.gap_promotion_gates import set_gate_required
-    eg.ensure_promotion_gates(payload)
-    set_gate_required(payload, "early-gate-build", True)
     overall, reason, snap = eg.decide_overall_from_comments(
         comments=[
             _bot_comment(FAILED_BARE_MARKER, cid=9),

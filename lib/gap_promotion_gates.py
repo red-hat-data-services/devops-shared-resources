@@ -5,9 +5,10 @@
 that still want a single string (logs / MonitorResult) should use
 ``derive_legacy_overall_status`` — do not write it back.
 
-Child approval requires successful component builds and Early Gate build/tests.
+Child approval requires successful component builds, a successful Early Gate
+build (required), and Early Gate tests to at least execute (conclude).  EG test
+success is not required — a failed test is informational as long as it ran.
 Failed batches remain active until replaced by a verified newer Leader.
-The persisted required flags are retained for compatibility.
 """
 
 from __future__ import annotations
@@ -61,7 +62,7 @@ DEFAULT_PROMOTION_GATES: tuple[dict[str, Any], ...] = (
     },
     {
         "id": GATE_EARLY_GATE_BUILD,
-        "required": False,
+        "required": True,
         "status": GATE_STATUS_PENDING,
     },
     {
@@ -199,15 +200,13 @@ def mark_eg_test_skipped_after_build_failure(payload: dict[str, Any]) -> bool:
 def children_ready_for_success_status(payload: dict[str, Any]) -> bool:
     """Approve children only after the batch and Early Gate conclude.
 
-    EG must always *run* (conclude) before children are released, regardless of
-    the ``required`` flag.  The ``required`` flag controls whether EG must also
-    *pass*: when neither EG gate is required, the EG result is informational and
-    children are released as soon as EG concludes.
+    EG build must pass (required).  EG test must conclude (execute) but need
+    not pass.  Each gate is checked individually: required gates must succeed;
+    non-required gates only need to conclude.
 
-    - EG pending  + not required → False  (wait for EG to run)
-    - EG concluded + not required → True   (EG result is informational)
-    - EG concluded + required + success → True
-    - EG concluded + required + failure → False
+    - EG pending → False  (wait for EG to run)
+    - EG concluded + required gate failed → False
+    - EG concluded + all required gates passed → True
     """
     if retired_outcome(payload):
         return False
@@ -217,11 +216,14 @@ def children_ready_for_success_status(payload: dict[str, Any]) -> bool:
     # Always wait for EG to conclude before releasing children.
     if not early_gate_concluded(payload):
         return False
-    # EG concluded.  If neither gate is required, EG result is informational.
-    if (not get_gate_required(payload, GATE_EARLY_GATE_BUILD)
-            and not get_gate_required(payload, GATE_EARLY_GATE_TEST)):
-        return True
-    return early_gate_pair_overall(payload) == GATE_STATUS_SUCCESS
+    # Normalize: if build failed and test is still pending, mark test skipped.
+    mark_eg_test_skipped_after_build_failure(payload)
+    # Required gates must pass; non-required gates only need to conclude.
+    for gate_id in (GATE_EARLY_GATE_BUILD, GATE_EARLY_GATE_TEST):
+        if get_gate_required(payload, gate_id):
+            if get_gate_status(payload, gate_id) != GATE_STATUS_SUCCESS:
+                return False
+    return True
 
 
 def should_trigger_early_gate(payload: dict[str, Any]) -> bool:
@@ -364,9 +366,8 @@ def derive_legacy_overall_status(payload: dict[str, Any]) -> str | None:
     - builds pending → None
     - builds failure → failure
     - builds success + EG not concluded → early-gate-triggered (wait)
-    - builds success + EG concluded + not required → success (informational)
-    - builds success + EG concluded + required + success → success
-    - builds success + EG concluded + required + failure → failure
+    - builds success + EG concluded + required gate failed → failure
+    - builds success + EG concluded + all required gates passed → success
     """
     ensure_promotion_gates(payload)
     builds = get_gate_status(payload, GATE_COMPONENT_BUILDS)
@@ -377,13 +378,11 @@ def derive_legacy_overall_status(payload: dict[str, Any]) -> str | None:
     # Always wait for EG to conclude.
     if not early_gate_concluded(payload):
         return LEGACY_OVERALL_EARLY_GATE_TRIGGERED
-    # EG concluded.  If neither gate is required, EG result is informational.
-    if (not get_gate_required(payload, GATE_EARLY_GATE_BUILD)
-            and not get_gate_required(payload, GATE_EARLY_GATE_TEST)):
-        return LEGACY_OVERALL_SUCCESS
-    pair = early_gate_pair_overall(payload)
-    if pair == GATE_STATUS_SUCCESS:
-        return LEGACY_OVERALL_SUCCESS
-    if pair == GATE_STATUS_FAILURE:
-        return LEGACY_OVERALL_FAILURE
-    return LEGACY_OVERALL_EARLY_GATE_TRIGGERED
+    # Normalize: if build failed and test is still pending, mark test skipped.
+    mark_eg_test_skipped_after_build_failure(payload)
+    # Required gates must pass; non-required gates only need to conclude.
+    for gate_id in (GATE_EARLY_GATE_BUILD, GATE_EARLY_GATE_TEST):
+        if get_gate_required(payload, gate_id):
+            if get_gate_status(payload, gate_id) != GATE_STATUS_SUCCESS:
+                return LEGACY_OVERALL_FAILURE
+    return LEGACY_OVERALL_SUCCESS
