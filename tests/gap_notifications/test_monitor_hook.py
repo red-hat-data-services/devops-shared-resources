@@ -146,35 +146,14 @@ def test_creation_fields_and_existing_ownership_unchanged(hook):
     invoke, jira, slack, _, _ = hook
     assert invoke()['status'] == 'settled'
     assert jira.issues['RHAI-1']['fields']['components'] == [{'name': 'API'}, {'name': 'Serving'}]
-    block_text = "\n".join(
-        block["text"]["text"] for block in slack.calls[0][1]["blocks"]
-        if block["type"] == "section"
-    )
-    assert "*Build guardian:* @openshift-ai-devops-build-guardian" in block_text
-    assert "*Owning team:* @devops" in block_text
-    mention_blocks = [
-        block for block in slack.calls[0][1]["blocks"]
-        if block["type"] == "section"
-        and "*Build guardian:*" in block["text"]["text"]
-    ]
-    assert len(mention_blocks) == 1
-    # Owner/mention block uses verbatim: False for Slack @handle auto-resolution
-    assert mention_blocks[0]["text"]["verbatim"] is False
-    assert "*Owning team:* @devops" in mention_blocks[0]["text"]["text"]
-    # No standalone guardian tag block
-    guardian_tag_blocks = [
-        block for block in slack.calls[0][1]["blocks"]
-        if block["type"] == "section"
-        and block["text"]["text"].startswith("<!subteam^")
-    ]
-    assert len(guardian_tag_blocks) == 0
-    # All other section blocks (summary, body) stay verbatim: True
-    assert all(
-        block["text"]["verbatim"] is True
-        for block in slack.calls[0][1]["blocks"]
-        if block["type"] == "section"
-        and block["text"].get("verbatim") is not False
-    )
+    # Plain-text mode (default): ownership rendered inline, link_names=True
+    text = slack.calls[0][0]
+    assert "*Build guardian:* @openshift-ai-devops-build-guardian" in text
+    assert "*Owning team:* @devops" in text
+    assert slack.calls[0][1].get("link_names") is True
+    assert "blocks" not in slack.calls[0][1]
+    # Ownership mapping references are also rendered inline in plain text mode
+    assert "Ownership mappings:" in text
     jira.issues['RHAI-1']['fields']['components'] = [{'name': 'Manual'}]
     invoke()
     assert jira.issues['RHAI-1']['fields']['components'] == [{'name': 'Manual'}]
@@ -188,7 +167,8 @@ def test_real_collector_failure_dedup_unknown_explicit_recovery(hook):
     assert invoke()["status"] == "settled"
     assert len(jira.issues) == len(slack.calls) == 1
     root = slack.calls[0]
-    assert root[1]['blocks']
+    # Plain-text mode (default): link_names replaces blocks
+    assert root[1].get('link_names') is True
     assert invoke()["status"] == "settled"
     assert len(slack.calls) == 1
     for payload in [state(expected_components=["api"], runs=[], pr_status="success"),
@@ -580,7 +560,8 @@ def test_repository_ownership_hook_and_replay(hook, category):
         return [observation(category=category, repository='red-hat-data-services/notebooks')]
     assert invoke(collector=collector, ownership_fetch=fetch)['status'] == 'settled'
     assert jira.issues['RHAI-1']['fields']['components'] == [{'name': 'Images'}, {'name': 'Server'}]
-    assert '@redhat-ai-notebooks' in str(slack.calls[0][1]['blocks'])
+    # Plain-text mode: ownership rendered inline in the message text
+    assert '@redhat-ai-notebooks' in slack.calls[0][0]
     jira.issues['RHAI-1']['fields']['components'] = [{'name': 'Manual'}]
     assert invoke(collector=collector, ownership_fetch=fetch)['status'] == 'settled'
     assert jira.issues['RHAI-1']['fields']['components'] == [{'name': 'Manual'}]

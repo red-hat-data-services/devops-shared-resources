@@ -47,6 +47,16 @@ VALID_CATEGORIES = frozenset({"build", "conflict", "feasibility"})
 VALID_STATUSES = frozenset({"failure", "success", "unknown"})
 
 
+def _use_blocks():
+    """Check whether Block Kit mode is explicitly requested via environment variable.
+
+    By default, messages are sent as plain text with link_names=True so that
+    Slack Workflow Builder (Build Buddy) can match keywords in the message body.
+    Set GAP_SLACK_USE_BLOCKS=1 to revert to the previous Block Kit behavior.
+    """
+    return os.environ.get("GAP_SLACK_USE_BLOCKS", "").strip() == "1"
+
+
 class IncidentError(ValueError):
     """Raised when an observation payload is invalid."""
 
@@ -794,10 +804,25 @@ class Dispatcher:
             delivery["last_event"] = event
             self._put(key, state)
             return  # No unrelated recovery root.
-        text = slack_message(obs, jira_url=f"{self.target.url}/browse/{key}", reply=delivery["root"] is not None,
-                             **self.target.options)
-        options = ({"blocks": self.ownership.blocks(obs, text, root=delivery["root"] is None)}
-                   if self.ownership else {})
+        is_root = delivery["root"] is None
+        use_block_kit = _use_blocks()
+        # Resolve the owning team handle when ownership is configured and we
+        # are in plain-text mode so the template can render @mentions inline.
+        owning_team = None
+        if self.ownership and not use_block_kit and is_root:
+            owning_team = self.ownership.resolve_handle(obs)
+        text = slack_message(obs, jira_url=f"{self.target.url}/browse/{key}", reply=not is_root,
+                             owning_team=owning_team, **self.target.options)
+        if use_block_kit:
+            # Block Kit mode (legacy): ownership info in separate blocks with
+            # verbatim=False for @handle auto-resolution.
+            options = ({"blocks": self.ownership.blocks(obs, text, root=is_root)}
+                       if self.ownership else {})
+        else:
+            # Plain-text mode (default): ownership rendered inline by the
+            # template; link_names=True lets Slack auto-resolve @handle
+            # mentions and enables Workflow Builder keyword matching.
+            options = {"link_names": True}
         intent = {"id": str(uuid.uuid4()), "event_id": event, "outcome": obs["status"], "state": "inflight"}
         delivery["intent"] = intent
         _bounded(state)

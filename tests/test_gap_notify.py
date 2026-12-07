@@ -292,18 +292,9 @@ def test_team_tagging_cli_loads_ownership_and_tags_guardian_and_component_team(t
         stdout=io.StringIO(),
     ) == 0
     assert jira.issues["RHAI-1"]["fields"]["components"] == [{"name": "API"}]
-    block_text = "\n".join(
-        block["text"]["text"] for block in slack.calls[0][1]["blocks"]
-        if block["type"] == "section"
-    )
-    assert "*Build guardian:* @openshift-ai-devops-build-guardian" in block_text
-    assert "*Owning team:* @api-team" in block_text
-    mention_blocks = [
-        block for block in slack.calls[0][1]["blocks"]
-        if block["type"] == "section"
-        and "*Build guardian:*" in block["text"]["text"]
-    ]
-    assert len(mention_blocks) == 1
-    # Owner/mention block uses verbatim: False for real Slack group notifications
-    assert mention_blocks[0]["text"]["verbatim"] is False
-    assert "*Owning team:* @api-team" in mention_blocks[0]["text"]["text"]
+    # Plain-text mode (default): ownership rendered inline, link_names=True
+    text = slack.calls[0][0]
+    assert "*Build guardian:* @openshift-ai-devops-build-guardian" in text
+    assert "*Owning team:* @api-team" in text
+    assert slack.calls[0][1].get("link_names") is True
+    assert "blocks" not in slack.calls[0][1]

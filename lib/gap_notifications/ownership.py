@@ -143,14 +143,23 @@ class OwnershipPolicy:
                  self._lookup(self.jira, observation.get('component'), self.default_jira))
         return {'components': [{'name': name} for name in names]}
 
+    def resolve_handle(self, observation):
+        """Return the Slack team handle for a given observation, or None."""
+        if observation.get('category') in {'conflict', 'feasibility'}:
+            return self.repository_teams.get(
+                _repository(observation.get('repository')),
+                self.teams['default'],
+            )
+        return self._lookup(
+            self.teams, observation.get('component'), self.teams['default'],
+        )
+
     def blocks(self, observation, text, *, root=False):
         """Integrate displayed ownership with the summary without parsing mentions."""
         blocks = []
         root_failure = root and observation.get("status") == "failure"
         if root_failure:
-            handle = (self.repository_teams.get(_repository(observation.get('repository')), self.teams['default'])
-                      if observation.get('category') in {'conflict', 'feasibility'} else
-                      self._lookup(self.teams, observation.get("component"), self.teams["default"]))
+            handle = self.resolve_handle(observation)
             fallback, owner_text, mappings = slack_ownership(handle, observation.get('category', 'build'))
             summary, _, body = text.partition("\n")
             if len(summary) > 2999:
