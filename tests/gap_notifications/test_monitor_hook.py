@@ -311,6 +311,65 @@ def test_large_historical_outbox_summary_is_fixed_shape(hook, capsys, historical
     assert outbox[-1]["state"] == "SECRET unknown state"
 
 
+def test_delivery_create_error_reports_status_without_response_body(hook, monkeypatch, capsys):
+    from lib.jira_client import JiraValidationError
+    invoke, jira, _, _, _ = hook
+    create_bug = jira.create_bug
+    def reject(*args, **kwargs):
+        raise JiraValidationError('SECRET response body', status_code=400)
+    monkeypatch.setattr(jira, 'create_bug', reject)
+    result = invoke()
+    assert result['status'] == 'held'
+    assert result['delivery_errors'] == [dict(
+        operation='create', error_type='JiraValidationError', status_code=400, count=1)]
+    assert 'SECRET' not in capsys.readouterr().err
+    monkeypatch.setattr(jira, 'create_bug', create_bug)
+    # A new journal simulates the next scheduled workflow execution.
+    from dataclasses import replace
+    config = replace(hook[3]['config'], ledger=hook[3]['config'].ledger + '.next')
+    recovered = invoke(config=config)
+    assert recovered['status'] == 'settled'
+    assert 'delivery_errors' not in recovered
+
+
+def test_delivery_slack_error_reports_correct_operation(hook, monkeypatch, capsys):
+    from lib.slack_client import SlackPermanentError
+    invoke, _, slack, _, _ = hook
+    def reject(*args, **kwargs):
+        raise SlackPermanentError('SECRET Slack error')
+    monkeypatch.setattr(slack, 'send', reject)
+    result = invoke()
+    assert result['status'] == 'held'
+    assert result['delivery_errors'] == [dict(
+        operation='slack', error_type='SlackPermanentError', status_code=None, count=1)]
+    assert 'SECRET' not in capsys.readouterr().err
+
+
+def test_delivery_error_summary_is_bounded_and_sanitized(hook, capsys):
+    import json
+    invoke, _, _, _, _ = hook
+    outbox = [dict(state='pending', operation='create', error_type='JiraValidationError',
+                   status_code=code, evidence='SECRET payload') for code in range(400, 450)]
+    outbox.append(dict(state='pending', operation='SECRET operation',
+                       error_type='SECRET class', status_code='SECRET status'))
+    class FailedDispatcher:
+        def __init__(self, *args, **kwargs):
+            pass
+        def run(self, observations):
+            return {'outbox': outbox}
+    result = invoke(dispatcher_factory=FailedDispatcher)
+    assert len(result['delivery_errors']) == 10
+    assert result['delivery_errors_omitted'] == 41
+    assert len(json.dumps(result)) < 2000
+    assert 'SECRET' not in capsys.readouterr().err
+    # Unknown diagnostic values are replaced, not merely hidden by truncation.
+    outbox[:] = outbox[-1:]
+    result = invoke(dispatcher_factory=FailedDispatcher)
+    assert result['delivery_errors'] == [dict(
+        operation='unknown', error_type='OtherError', status_code=None, count=1)]
+    assert 'SECRET' not in capsys.readouterr().err
+
+
 # Notification failures must return a sanitized nonblocking result rather than disrupt the
 # monitor.
 def test_failure_is_sanitized_nonblocking(hook, capsys):

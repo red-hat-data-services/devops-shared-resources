@@ -223,7 +223,7 @@ def ingest(ledger, observations, *, trial_id="default", jira_environment="stage"
             data.setdefault("outbox", []).append(task)
         # Never local-dedup definitive observations: manual closure must be discovered.
         task.update(observation=copy.deepcopy(obs), state="pending")
-        for field in ("hold", "error_type", "retry_at"):
+        for field in ("hold", "error_type", "delivery_error_type", "status_code", "retry_at"):
             task.pop(field, None)
     return data
 
@@ -657,7 +657,7 @@ class Dispatcher:
                 try:
                     self._process(task)
                     task["state"] = "confirmed"
-                    for field in ("hold", "error_type", "retry_at"):
+                    for field in ("hold", "error_type", "delivery_error_type", "status_code", "retry_at"):
                         task.pop(field, None)
                 except LedgerPersistenceError:
                     raise
@@ -665,6 +665,11 @@ class Dispatcher:
                     task["state"] = "reconciliation_required" if isinstance(exc, RegistryHold) else "pending"
                     task["hold"] = "registry_or_delivery_unavailable"
                     task["error_type"] = type(exc).__name__
+                    task["delivery_error_type"] = getattr(exc, "delivery_error_type", type(exc).__name__)
+                    task.pop("status_code", None)
+                    status = getattr(exc, "status_code", None)
+                    if type(status) is int and 100 <= status <= 599:
+                        task["status_code"] = status
                 self._save()
             return copy.deepcopy(self.data)
 
@@ -672,6 +677,7 @@ class Dispatcher:
         obs = task["observation"]
         if obs["status"] == "unknown":
             return  # Unknown never creates, updates, closes, or delivers.
+        task["operation"] = "registry"
         records = self._registry(task)
         identity, event = task["incident_key"], _event(obs)
         orphan_success = _hash(identity + ":" + event)
@@ -770,6 +776,7 @@ class Dispatcher:
             self._put(key, state)
         elif state["last_event"] != event or state["last_outcome"] != obs["status"]:
             return  # Historical event cannot replace newer accepted observation.
+        task["operation"] = "slack"
         try:
             self._slack(task, key, state)
         finally:
@@ -841,7 +848,12 @@ class Dispatcher:
             elif isinstance(exc, SlackPermanentError):
                 delivery["intent"]["state"] = "rejected"
                 self._put(key, state)
-            raise RegistryHold("Slack outcome requires explicit resolution") from None
+            hold = RegistryHold("Slack outcome requires explicit resolution")
+            # Preserve structured diagnostics through the reconciliation wrapper,
+            # without copying exception messages or Slack response bodies.
+            hold.delivery_error_type = type(exc).__name__
+            hold.status_code = getattr(exc, "status_code", None)
+            raise hold from None
         task["slack_receipt"] = result
         self._save()  # Preserve known response even if property receipt persistence fails.
         if not delivery["root"]:

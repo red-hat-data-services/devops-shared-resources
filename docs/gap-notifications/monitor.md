@@ -29,6 +29,16 @@ rather than becoming new log keys. Cosmetic projection warnings remain visible
 separately from core `settled`/`held` status: a confirmed Jira/Slack delivery can
 be `settled` with a nonzero warning count, without retrying the core send.
 
+When unresolved tasks have recorded errors, write results also include
+`delivery_errors`: up to ten aggregated groups containing `operation`,
+`error_type`, `status_code` (HTTP status or null), and `count`.
+`delivery_errors_omitted` counts affected tasks in additional groups. Operations
+and exception names are allowlisted; unknown values become `unknown` and
+`OtherError`. No response bodies, exception messages, payloads, or credentials
+are emitted. For example, an invalid Jira component can appear as operation
+`create`, error type `JiraValidationError`, and status code `400`. These
+summaries diagnose delivery without changing retries or reconciliation rules.
+
 Only this pass's accepted decisions populate ephemeral `notification_urls`.
 Head-move deferrals/status-post failures cannot reuse historical persisted build
 receipts. The collector receives a copy containing only these accepted children.

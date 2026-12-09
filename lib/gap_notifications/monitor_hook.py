@@ -207,15 +207,44 @@ def notify_after_publish(payload, *, accepted_urls, config=None, leader_url=None
             state_counts = dict.fromkeys(("confirmed", "superseded", "pending", "inflight",
                                           "reconciliation_required", "rejected", "other"), 0)
             warning_count = 0
+            # Journal fields and exception messages are untrusted. Emit only
+            # allowlisted diagnostics, aggregated and capped independently of
+            # historical outbox size. Never include payloads or response bodies.
+            error_counts = {}
+            known_errors = {
+                "RegistryHold", "ValueError", "RuntimeError", "IncidentError",
+                "JiraError", "JiraRateLimitError", "JiraTransientError",
+                "JiraAmbiguousError", "JiraPermanentError", "JiraValidationError",
+                "JiraTerminalIssueError", "SlackError", "SlackTransientError",
+                "SlackRateLimitError", "SlackAmbiguousError", "SlackPermanentError",
+            }
             for task in data.get("outbox", []):
                 state = task.get("state")
                 state_counts[state if state in state_counts else "other"] += 1
                 warning_count += bool(task.get("presentation_warning"))
+                if state in {"pending", "inflight", "reconciliation_required", "rejected"} and task.get("error_type"):
+                    operation = task.get("operation")
+                    if not isinstance(operation, str) or operation not in {"registry", "create", "update", "close", "slack"}:
+                        operation = "unknown"
+                    error = task.get("delivery_error_type", task.get("error_type"))
+                    if not isinstance(error, str) or error not in known_errors:
+                        error = "OtherError"
+                    status = task.get("status_code")
+                    if type(status) is not int or not 100 <= status <= 599:
+                        status = None
+                    key = (operation, error, status)
+                    error_counts[key] = error_counts.get(key, 0) + 1
             result = {"status": "held" if any(state_counts[s] for s in
                       ("pending", "inflight", "reconciliation_required", "rejected")) else "settled",
                       "counts": counts, "delivery_state_counts": state_counts,
                       "delivery_task_count": sum(state_counts.values()),
                       "presentation_warning_count": warning_count}
+            if error_counts:
+                errors = sorted(error_counts.items(), key=lambda item: (-item[1], str(item[0])))
+                result["delivery_errors"] = [
+                    {"operation": op, "error_type": error, "status_code": status, "count": count}
+                    for (op, error, status), count in errors[:10]]
+                result["delivery_errors_omitted"] = sum(count for _, count in errors[10:])
         print("GAP notifications: " + json.dumps(result, sort_keys=True), file=sys.stderr)
         return result
     except Exception as exc:
