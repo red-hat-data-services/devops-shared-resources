@@ -316,12 +316,16 @@ def test_delivery_create_error_reports_status_without_response_body(hook, monkey
     invoke, jira, _, _, _ = hook
     create_bug = jira.create_bug
     def reject(*args, **kwargs):
-        raise JiraValidationError('SECRET response body', status_code=400)
+        raise JiraValidationError(
+            'SECRET response body', status_code=400,
+            field_errors=('components', 'SECRET field', 'customfield_12345'),
+            error_codes=('BAD_INPUT', 'SECRET_TOKEN', 'unsafe response text'))
     monkeypatch.setattr(jira, 'create_bug', reject)
     result = invoke()
     assert result['status'] == 'held'
     assert result['delivery_errors'] == [dict(
-        operation='create', error_type='JiraValidationError', status_code=400, count=1)]
+        operation='create', error_type='JiraValidationError', status_code=400, count=1,
+        validation_fields=['components'], error_codes=['BAD_INPUT'])]
     assert 'SECRET' not in capsys.readouterr().err
     monkeypatch.setattr(jira, 'create_bug', create_bug)
     # A new journal simulates the next scheduled workflow execution.
@@ -351,7 +355,9 @@ def test_delivery_error_summary_is_bounded_and_sanitized(hook, capsys):
     outbox = [dict(state='pending', operation='create', error_type='JiraValidationError',
                    status_code=code, evidence='SECRET payload') for code in range(400, 450)]
     outbox.append(dict(state='pending', operation='SECRET operation',
-                       error_type='SECRET class', status_code='SECRET status'))
+                       error_type='SECRET class', status_code='SECRET status',
+                       validation_fields=['components', 'SECRET_FIELD'],
+                       error_codes=['BAD_INPUT', 'SECRET_TOKEN']))
     class FailedDispatcher:
         def __init__(self, *args, **kwargs):
             pass
@@ -366,7 +372,8 @@ def test_delivery_error_summary_is_bounded_and_sanitized(hook, capsys):
     outbox[:] = outbox[-1:]
     result = invoke(dispatcher_factory=FailedDispatcher)
     assert result['delivery_errors'] == [dict(
-        operation='unknown', error_type='OtherError', status_code=None, count=1)]
+        operation='unknown', error_type='OtherError', status_code=None, count=1,
+        validation_fields=['components'], error_codes=['BAD_INPUT'])]
     assert 'SECRET' not in capsys.readouterr().err
 
 

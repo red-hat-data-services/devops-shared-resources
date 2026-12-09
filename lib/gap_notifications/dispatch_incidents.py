@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import logging
 
+from lib.gap_notifications.delivery_diagnostics import validation_details
+
 from lib.gap_notifications.notify_tools import (JiraNotifier, category_labels, description, issue_summary,
     project_body, slack_message, routing_target, configured_channel, SLACK_ORIGIN, SlackRateLimitError, SlackPermanentError)
 import copy
@@ -223,7 +225,7 @@ def ingest(ledger, observations, *, trial_id="default", jira_environment="stage"
             data.setdefault("outbox", []).append(task)
         # Never local-dedup definitive observations: manual closure must be discovered.
         task.update(observation=copy.deepcopy(obs), state="pending")
-        for field in ("hold", "error_type", "delivery_error_type", "status_code", "retry_at"):
+        for field in ("hold", "error_type", "delivery_error_type", "status_code", "validation_fields", "error_codes", "retry_at"):
             task.pop(field, None)
     return data
 
@@ -657,7 +659,7 @@ class Dispatcher:
                 try:
                     self._process(task)
                     task["state"] = "confirmed"
-                    for field in ("hold", "error_type", "delivery_error_type", "status_code", "retry_at"):
+                    for field in ("hold", "error_type", "delivery_error_type", "status_code", "validation_fields", "error_codes", "retry_at"):
                         task.pop(field, None)
                 except LedgerPersistenceError:
                     raise
@@ -670,6 +672,14 @@ class Dispatcher:
                     status = getattr(exc, "status_code", None)
                     if type(status) is int and 100 <= status <= 599:
                         task["status_code"] = status
+                    fields, codes = validation_details(
+                        getattr(exc, "field_errors", ()), getattr(exc, "error_codes", ()))
+                    task.pop("validation_fields", None)
+                    task.pop("error_codes", None)
+                    if fields:
+                        task["validation_fields"] = list(fields)
+                    if codes:
+                        task["error_codes"] = list(codes)
                 self._save()
             return copy.deepcopy(self.data)
 

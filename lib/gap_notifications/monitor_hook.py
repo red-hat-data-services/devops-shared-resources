@@ -27,6 +27,8 @@ import re
 import sys
 from urllib.parse import quote, urlsplit
 
+from lib.gap_notifications.delivery_diagnostics import validation_details
+
 _logger = logging.getLogger(__name__)
 
 
@@ -232,7 +234,9 @@ def notify_after_publish(payload, *, accepted_urls, config=None, leader_url=None
                     status = task.get("status_code")
                     if type(status) is not int or not 100 <= status <= 599:
                         status = None
-                    key = (operation, error, status)
+                    fields, codes = validation_details(
+                        task.get("validation_fields", ()), task.get("error_codes", ()))
+                    key = (operation, error, status, fields, codes)
                     error_counts[key] = error_counts.get(key, 0) + 1
             result = {"status": "held" if any(state_counts[s] for s in
                       ("pending", "inflight", "reconciliation_required", "rejected")) else "settled",
@@ -242,8 +246,10 @@ def notify_after_publish(payload, *, accepted_urls, config=None, leader_url=None
             if error_counts:
                 errors = sorted(error_counts.items(), key=lambda item: (-item[1], str(item[0])))
                 result["delivery_errors"] = [
-                    {"operation": op, "error_type": error, "status_code": status, "count": count}
-                    for (op, error, status), count in errors[:10]]
+                    {"operation": op, "error_type": error, "status_code": status, "count": count,
+                     **({"validation_fields": list(fields)} if fields else {}),
+                     **({"error_codes": list(codes)} if codes else {})}
+                    for (op, error, status, fields, codes), count in errors[:10]]
                 result["delivery_errors_omitted"] = sum(count for _, count in errors[10:])
         print("GAP notifications: " + json.dumps(result, sort_keys=True), file=sys.stderr)
         return result

@@ -39,6 +39,16 @@ are emitted. For example, an invalid Jira component can appear as operation
 `create`, error type `JiraValidationError`, and status code `400`. These
 summaries diagnose delivery without changing retries or reconciliation rules.
 
+Error groups can additionally include `validation_fields` (for example,
+`["components"]`) and `error_codes` (for example, `["BAD_INPUT"]`). Both use
+explicit vocabularies and are sorted, deduplicated, and capped at eight values.
+The first 100 input values are considered. Unknown fields (including arbitrary
+custom-field names) and unknown codes are omitted, even if they look like safe
+identifiers. The values are filtered before journaling and again before logging;
+validation messages and submitted field values are never included. For a Jira
+400 response, `validation_fields: ["components"]` identifies the field Jira
+rejected, without claiming which component value caused it.
+
 Only this pass's accepted decisions populate ephemeral `notification_urls`.
 Head-move deferrals/status-post failures cannot reuse historical persisted build
 receipts. The collector receives a copy containing only these accepted children.
