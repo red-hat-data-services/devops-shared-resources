@@ -228,6 +228,7 @@ class JiraNotifierTests(unittest.TestCase):
         session = FakeSession(
             responses={
                 "post": [create_response],
+                "put": [FakeResponse(None, 200)],
                 "get": [FakeResponse(readback, 200), FakeResponse({"key": "gap.notification.v1", "value": state}, 200)],
             }
         )
@@ -236,9 +237,13 @@ class JiraNotifierTests(unittest.TestCase):
         result = notifier.create_bug("tracked summary", description, ["gap-staging"], notification_state=state)
 
         self.assertEqual(result, {"key": "RHAI-21", "url": f"{STAGING_JIRA_ORIGIN}/browse/RHAI-21"})
-        self.assertEqual(session.calls[0][2]["json"]["properties"], [{"key": "gap.notification.v1", "value": state}])
-        self.assertEqual(session.calls[1][0], "get")
+        # Properties are set via a separate PUT, not inline with create
+        self.assertNotIn("properties", session.calls[0][2]["json"])
+        self.assertEqual(session.calls[1][0], "get")  # issue readback
+        self.assertEqual(session.calls[2][0], "put")  # property set
         self.assertEqual(session.calls[2][1], f"{STAGING_JIRA_ORIGIN}/rest/api/3/issue/RHAI-21/properties/gap.notification.v1")
+        self.assertEqual(session.calls[3][0], "get")  # property readback
+        self.assertEqual(session.calls[3][1], f"{STAGING_JIRA_ORIGIN}/rest/api/3/issue/RHAI-21/properties/gap.notification.v1")
 
     # A mismatched initial property must preserve the created key for reconciliation.
     def test_create_bug_with_notification_state_preserves_key_on_property_mismatch(self):
@@ -250,6 +255,7 @@ class JiraNotifierTests(unittest.TestCase):
         session = FakeSession(
             responses={
                 "post": [create_response],
+                "put": [FakeResponse(None, 200)],
                 "get": [FakeResponse(readback, 200), FakeResponse({"key": "gap.notification.v1", "value": mismatched}, 200)],
             }
         )
@@ -270,6 +276,7 @@ class JiraNotifierTests(unittest.TestCase):
         session = FakeSession(
             responses={
                 "post": [create_response],
+                "put": [FakeResponse(None, 200)],
                 "get": [FakeResponse(readback, 200), FakeResponse({"key": "gap.notification.v1", "value": []}, 200)],
             }
         )
@@ -290,6 +297,7 @@ class JiraNotifierTests(unittest.TestCase):
         session = FakeSession(
             responses={
                 "post": [create_response],
+                "put": [FakeResponse(None, 200)],
                 "get": [FakeResponse(readback, 200), FakeResponse(oversized, 200)],
             }
         )
@@ -1211,17 +1219,18 @@ def test_production_create_readback_accepts_site_specific_bug_id():
     issue['fields']['issuetype']['id'] = '99999'
     session = FakeSession(responses={
         'post': [FakeResponse({'key': 'RHAI-1'}, status_code=201)],
+        'put': [FakeResponse(None, 200)],
         'get': [FakeResponse(issue), FakeResponse({'key': 'gap.notification.v1', 'value': state})],
     })
     notifier = JiraNotifier(target.url, 'RHAI', 'Bug', 'dummy@example.test', 'dummy',
                             session=session, **target.options)
     assert notifier.create_bug(summary, body, ['gap-test'], notification_state=state) == {
         'key': 'RHAI-1', 'url': target.url + '/browse/RHAI-1'}
-    assert [method for method, _, _ in session.calls] == ['post', 'get', 'get']
+    assert [method for method, _, _ in session.calls] == ['post', 'get', 'put', 'get']
     assert all(url.startswith(target.url + '/') for _, url, _ in session.calls)
     payload = session.calls[0][2]['json']
     assert payload['fields']['issuetype'] == {'name': 'Bug'}
-    assert payload['properties'] == [{'key': 'gap.notification.v1', 'value': state}]
+    assert 'properties' not in payload
 
 
 # A managed metadata link from the other site must be treated as edited, not silently rewritten.
