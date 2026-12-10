@@ -663,11 +663,14 @@ class Dispatcher:
                     raise
                 except Exception as exc:
                     logger.error(
-                        "Dispatch held (%s): %s %s — %s",
+                        "Dispatch held (%s): %s %s — %s (fields=%s codes=%s error=%s)",
                         type(exc).__name__,
                         task.get("observation", {}).get("category", "?"),
                         task.get("observation", {}).get("repository", "?"),
                         exc,
+                        getattr(exc, 'field_errors', {}),
+                        getattr(exc, 'error_codes', []),
+                        getattr(exc, 'error', None),
                         exc_info=True,
                     )
                     task["state"] = "reconciliation_required" if isinstance(exc, RegistryHold) else "pending"
