@@ -89,9 +89,23 @@ def collect_merge_observations(state, *, environment, leader_url, state_url):
                 "source_branch": stream["source-branch"], "destination_branch": stream["target-branch"],
                 "category": category, "status": status,
             }
+            # Extract the first Konflux component name so ownership can
+            # route feasibility/conflict notifications to the component team.
+            build_obs = child.get("build-observations")
+            expected = build_obs.get("expected-components") if isinstance(build_obs, dict) else None
+            builds = child.get("builds")
+            if isinstance(expected, list) and expected and isinstance(expected[0], str):
+                comp = expected[0]
+            elif isinstance(builds, list) and builds and isinstance(builds[0], dict):
+                comp = builds[0].get("component")
+            else:
+                comp = None
+            # Identity dict must NOT include component — dedup stability.
             identity = dict(observation, pr=number, head=receipt.get("head-sha"),
                             base=receipt.get("base-sha"), facts=fingerprint, schema=1)
             observation["observation_id"] = _observation_id(identity)
+            if isinstance(comp, str) and comp:
+                observation["component"] = comp
             observation["evidence"] = {
                 "source": "github-merge-receipt", "historical_snapshot": True,
                 "pr_url": pr_url, "leader_url": leader_url, "state_url": state_url,

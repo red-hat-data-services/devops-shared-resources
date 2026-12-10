@@ -86,6 +86,7 @@ class OwnershipPolicy:
                 or not re.fullmatch(r'[a-zA-Z0-9_-]+', default_handle)):
             raise ValueError("invalid Slack default handle")
         self.teams = {}
+        self._explicit_teams = set()
         for name, value in components.items():
             if not isinstance(name, str) or not name.strip() or not isinstance(value, dict):
                 raise ValueError("invalid Slack ownership")
@@ -96,6 +97,8 @@ class OwnershipPolicy:
                     or not re.fullmatch(r'[a-zA-Z0-9_-]+', handle)):
                 raise ValueError("invalid Slack handle")
             self.teams[name] = handle
+            if name != 'default' and handle != default_handle:
+                self._explicit_teams.add(name)
 
         self.repositories = {}
         self.repository_teams = {}
@@ -146,6 +149,18 @@ class OwnershipPolicy:
     def resolve_handle(self, observation):
         """Return the Slack team handle for a given observation, or None."""
         if observation.get('category') in {'conflict', 'feasibility'}:
+            # Try component-level lookup first so the component team gets
+            # tagged instead of a repo-level or global default.  Only use the
+            # component path when the component has an explicit (non-default)
+            # handle; otherwise fall through to the repo-level mapping so that
+            # components with the default handle do not shadow repository_teams.
+            component = observation.get('component')
+            if (component in self._explicit_teams
+                    or (isinstance(component, str)
+                        and normalize_component_name(component) in self._explicit_teams)):
+                handle = self._lookup(self.teams, component, None)
+                if handle is not None:
+                    return handle
             return self.repository_teams.get(
                 _repository(observation.get('repository')),
                 self.teams['default'],
