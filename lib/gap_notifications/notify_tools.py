@@ -436,17 +436,15 @@ class JiraNotifier:
             "labels": list(labels),
             "priority": {"name": JIRA_PRIORITY_BLOCKER},
         }
-        payload = {"fields": payload_fields}
         payload_fields.update(extra_fields)
-        if normalized_state is not None:
-            payload["properties"] = [{"key": NOTIFICATION_STATE_PROPERTY_KEY, "value": copy.deepcopy(normalized_state)}]
-        data = self._client.create_issue(payload_fields, properties=payload.get("properties"))
+        data = self._client.create_issue(payload_fields)
         key = data["key"]
         if ISSUE_KEY_RE.fullmatch(key) is None:
             raise JiraAmbiguousError("Jira creation outcome could not be established")
         current = self._readback_created_issue(key, summary, description, labels)
         self._verify_created_issue(current, summary, description, labels)
         if normalized_state is not None:
+            self._client.put_issue_property(key, NOTIFICATION_STATE_PROPERTY_KEY, normalized_state)
             try:
                 created_state = self.get_notification_state(key)
             except JiraError as exc:
