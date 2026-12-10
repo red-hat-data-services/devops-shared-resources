@@ -359,6 +359,81 @@ class JiraNotifierTests(unittest.TestCase):
             get_property.assert_not_called()
         self.assertEqual(session.calls, [])
 
+    # Component fallback: when create_issue rejects the component, retry with DevOps.
+    def test_create_bug_component_fallback_on_validation_error(self):
+        description = self._trial_description()
+        create_response = FakeResponse({"key": "RHAI-50"}, 201)
+        readback = self._issue("RHAI-50", summary="fallback summary", description=description,
+                               labels=["gap-staging", "gap-component-fallback"], status_category="new")
+        session = FakeSession(responses={
+            "post": [create_response],
+            "get": [FakeResponse(readback, 200)],
+        })
+        error = JiraValidationError("component invalid", status_code=400,
+                                    field_errors=("components",), error_codes=("INVALID_VALUE",))
+        original_create = JiraClient.create_issue
+        call_count = [0]
+
+        def create_with_fallback(self_client, fields, **kwargs):
+            call_count[0] += 1
+            if call_count[0] == 1:
+                raise error
+            return original_create(self_client, fields, **kwargs)
+
+        notifier = self._notifier(session)
+        with patch.object(JiraClient, "create_issue", create_with_fallback):
+            result = notifier.create_bug("fallback summary", deepcopy(description), ["gap-staging"],
+                                         extra_fields={"components": [{"name": "InvalidComp"}]})
+
+        self.assertEqual(result, {"key": "RHAI-50", "url": f"{STAGING_JIRA_ORIGIN}/browse/RHAI-50"})
+        self.assertEqual(call_count[0], 2)
+        # Retry payload must use the fallback component
+        method, url, kwargs = session.calls[0]
+        self.assertEqual(kwargs["json"]["fields"]["components"], [{"name": "DevOps"}])
+
+    # Component fallback must tag the created issue with gap-component-fallback.
+    def test_create_bug_component_fallback_adds_label(self):
+        description = self._trial_description()
+        create_response = FakeResponse({"key": "RHAI-51"}, 201)
+        readback = self._issue("RHAI-51", summary="label check", description=description,
+                               labels=["gap-staging", "gap-component-fallback"], status_category="new")
+        session = FakeSession(responses={
+            "post": [create_response],
+            "get": [FakeResponse(readback, 200)],
+        })
+        error = JiraValidationError("component invalid", status_code=400,
+                                    field_errors=("components",), error_codes=("INVALID_VALUE",))
+        call_count = [0]
+        original_create = JiraClient.create_issue
+
+        def create_with_fallback(self_client, fields, **kwargs):
+            call_count[0] += 1
+            if call_count[0] == 1:
+                raise error
+            return original_create(self_client, fields, **kwargs)
+
+        notifier = self._notifier(session)
+        with patch.object(JiraClient, "create_issue", create_with_fallback):
+            notifier.create_bug("label check", deepcopy(description), ["gap-staging"],
+                                extra_fields={"components": [{"name": "Bad"}]})
+
+        method, url, kwargs = session.calls[0]
+        self.assertIn("gap-component-fallback", kwargs["json"]["fields"]["labels"])
+
+    # Non-component validation errors must raise immediately without retry.
+    def test_create_bug_non_component_validation_error_raises(self):
+        session = FakeSession()
+        notifier = self._notifier(session)
+        description = self._issue()["fields"]["description"]
+        error = JiraValidationError("summary invalid", status_code=400,
+                                    field_errors=("summary",), error_codes=("BAD_INPUT",))
+        with patch.object(JiraClient, "create_issue", side_effect=error) as create:
+            with self.assertRaises(JiraValidationError) as raised:
+                notifier.create_bug("summary", description, ["gap-staging"],
+                                    extra_fields={"components": [{"name": "API"}]})
+            self.assertIs(raised.exception, error)
+            create.assert_called_once()
+
     # Issue-read errors from the reusable client must retain their exact exception identity.
     def test_get_issue_propagates_client_error_unchanged(self):
         session = FakeSession()
