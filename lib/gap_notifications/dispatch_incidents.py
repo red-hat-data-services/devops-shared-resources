@@ -662,6 +662,14 @@ class Dispatcher:
                 except LedgerPersistenceError:
                     raise
                 except Exception as exc:
+                    logger.error(
+                        "Dispatch held (%s): %s %s — %s",
+                        type(exc).__name__,
+                        task.get("observation", {}).get("category", "?"),
+                        task.get("observation", {}).get("repository", "?"),
+                        exc,
+                        exc_info=True,
+                    )
                     task["state"] = "reconciliation_required" if isinstance(exc, RegistryHold) else "pending"
                     task["hold"] = "registry_or_delivery_unavailable"
                     task["error_type"] = type(exc).__name__
