@@ -203,6 +203,37 @@ def test_malformed_optional_receipts_do_not_break_ordinary_state():
     assert parsed.pr_status == child["pr-status"]
 
 
+def test_merge_observation_includes_component():
+    r = receipt()
+    s = payload(r)
+    # Production shape: expected-components under build-observations holds strings.
+    s["pull-requests"][0]["build-observations"]["expected-components"] = ["odm-demo"]
+    obs = collect_merge_observations(
+        s, environment="stage-redhat.atlassian.net/RHAI/C0883L8FARE",
+        leader_url=LEADER_URL,
+        state_url="https://github.com/acme/demo/blob/" + SHA + "/state.json",
+    )
+    # Both conflict and feasibility observations should carry the component.
+    assert all(o.get("component") == "odm-demo" for o in obs)
+    # Component must NOT affect observation identity (dedup stability).
+    obs_no_comp = collect(r)
+    assert [o["observation_id"] for o in obs] == [o["observation_id"] for o in obs_no_comp]
+
+
+def test_merge_observation_component_from_builds_fallback():
+    r = receipt()
+    s = payload(r)
+    # No expected-components; fall back to builds list.
+    s["pull-requests"][0]["build-observations"]["expected-components"] = []
+    s["pull-requests"][0]["builds"] = [{"component": "fallback-comp", "status": "success"}]
+    obs = collect_merge_observations(
+        s, environment="stage-redhat.atlassian.net/RHAI/C0883L8FARE",
+        leader_url=LEADER_URL,
+        state_url="https://github.com/acme/demo/blob/" + SHA + "/state.json",
+    )
+    assert all(o.get("component") == "fallback-comp" for o in obs)
+
+
 def test_producer_optional_error_drops_evidence_not_gate():
     p = pr()
     assert make_receipt(p, now=NOW, feasibility=object(), gate=object()) is None
