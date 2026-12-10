@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import math
 import re
 from dataclasses import dataclass, field
@@ -39,6 +40,8 @@ from lib.slack_client import (
 )
 from importlib.resources import files
 from jinja2 import Environment, StrictUndefined
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -122,6 +125,7 @@ VALID_NODE_TYPES = jira_adf.VALID_NODE_TYPES
 SEARCH_FIELDS = ["summary", "description", "labels", "status", "project", "issuetype"]
 NOTIFICATION_STATE_PROPERTY_KEY = "gap.notification.v1"
 JIRA_PRIORITY_BLOCKER = "Blocker"
+DEFAULT_FALLBACK_COMPONENT = "DevOps"
 MAX_SEARCH_PAGE_SIZE = 50
 MAX_SEARCH_PAGES = 20
 MAX_JSON_DEPTH = 8
@@ -437,7 +441,20 @@ class JiraNotifier:
             "priority": {"name": JIRA_PRIORITY_BLOCKER},
         }
         payload_fields.update(extra_fields)
-        data = self._client.create_issue(payload_fields)
+        try:
+            data = self._client.create_issue(payload_fields)
+        except JiraValidationError as exc:
+            if "components" not in exc.field_errors or "components" not in extra_fields:
+                raise
+            rejected = [c.get("name", c) for c in extra_fields["components"]] if isinstance(extra_fields["components"], list) else extra_fields["components"]
+            logger.warning(
+                "Component rejected (%s), falling back to %s",
+                rejected, DEFAULT_FALLBACK_COMPONENT,
+            )
+            payload_fields["components"] = [{"name": DEFAULT_FALLBACK_COMPONENT}]
+            labels = list(labels) + ["gap-component-fallback"]
+            payload_fields["labels"] = list(labels)
+            data = self._client.create_issue(payload_fields)
         key = data["key"]
         if ISSUE_KEY_RE.fullmatch(key) is None:
             raise JiraAmbiguousError("Jira creation outcome could not be established")
