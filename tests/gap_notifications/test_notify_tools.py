@@ -934,7 +934,7 @@ def test_dispatcher_only_adds_labels_despite_stale_registry_snapshot(setup, monk
     update = jira.update_issue
     def raced_update(key, **kwargs):
         assert 'labels' not in kwargs
-        assert kwargs['add_labels'] == ['gap-build-failure', 'no-autofix']
+        assert kwargs['add_labels'] == ['gap-build-failure', 'no-autofix', 'promotion-gate']
         jira.issues[key]['fields']['labels'].append('human-after-search')
         return update(key, **kwargs)
     monkeypatch.setattr(jira, 'update_issue', raced_update)
