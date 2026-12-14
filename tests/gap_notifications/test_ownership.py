@@ -138,6 +138,56 @@ def test_repository_missing_slack_and_duplicate_keys():
         OwnershipPolicy(*args, {'repo_to_component': {'notebooks': 'Images', 'NOTEBOOKS': 'Other'}, 'repo_to_slack_handle': {}})
 
 
+def test_feasibility_uses_component_team():
+    p = OwnershipPolicy({'mappings': {}},
+                        {'components': {'default': {'slack_team_handle': 'devops'},
+                                        'api': {'slack_team_handle': 'api-team'}}},
+                        {'repo_to_component': {}, 'repo_to_slack_handle': {'notebooks': 'nb-team'}})
+    obs = dict(category='feasibility', repository='red-hat-data-services/notebooks',
+               component='api', status='failure')
+    assert p.resolve_handle(obs) == 'api-team'
+
+
+def test_feasibility_normalized_component_uses_team():
+    p = OwnershipPolicy({'mappings': {}},
+                        {'components': {'default': {'slack_team_handle': 'devops'},
+                                        'api': {'slack_team_handle': 'api-team'}}},
+                        {'repo_to_component': {}, 'repo_to_slack_handle': {'notebooks': 'nb-team'}})
+    obs = dict(category='feasibility', repository='red-hat-data-services/notebooks',
+               component='api-v3-4', status='failure')
+    # Versioned component normalizes to 'api', which has explicit handle.
+    assert p.resolve_handle(obs) == 'api-team'
+
+
+def test_feasibility_falls_back_to_repo_team():
+    p = OwnershipPolicy({'mappings': {}},
+                        {'components': {'default': {'slack_team_handle': 'devops'},
+                                        'api': {'slack_team_handle': 'api-team'}}},
+                        {'repo_to_component': {}, 'repo_to_slack_handle': {'notebooks': 'nb-team'}})
+    obs = dict(category='feasibility', repository='red-hat-data-services/notebooks', status='failure')
+    assert p.resolve_handle(obs) == 'nb-team'
+
+
+def test_feasibility_falls_back_to_default():
+    p = OwnershipPolicy({'mappings': {}},
+                        {'components': {'default': {'slack_team_handle': 'devops'}}},
+                        {'repo_to_component': {}, 'repo_to_slack_handle': {}})
+    obs = dict(category='feasibility', repository='red-hat-data-services/notebooks', status='failure')
+    assert p.resolve_handle(obs) == 'devops'
+
+
+def test_component_without_explicit_handle_uses_repo_team():
+    """Component mapped to default handle must not shadow repository_teams."""
+    p = OwnershipPolicy({'mappings': {}},
+                        {'components': {'default': {'slack_team_handle': 'devops'},
+                                        'odm': {'slack_team_handle': 'devops'}}},
+                        {'repo_to_component': {}, 'repo_to_slack_handle': {'notebooks': 'nb-team'}})
+    obs = dict(category='feasibility', repository='red-hat-data-services/notebooks',
+               component='odm', status='failure')
+    # odm has the default handle, so repo-level team should take precedence.
+    assert p.resolve_handle(obs) == 'nb-team'
+
+
 def test_current_upstream_without_repository_slack_map():
     p = OwnershipPolicy({'mappings': {}}, {'components': {'default': {'slack_team_handle': 'devops'}}},
                         {'repo_to_component': {'notebooks': 'Images'}})
