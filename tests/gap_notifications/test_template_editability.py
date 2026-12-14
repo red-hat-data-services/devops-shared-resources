@@ -144,7 +144,7 @@ def test_issue_summary_per_category(category, field, context):
 @pytest.mark.parametrize('category', ['build', 'conflict', 'feasibility'])
 def test_jira_links_to_ownership_sources(category):
     markdown = notify_tools.render_markdown(observation(category=category))
-    assert '/rhoai-component-data.yaml)' in markdown
+    assert '/team-slack-handles.yaml)' in markdown
     assert '/konflux-to-jira-component-map.yaml)' in markdown
     assert ('/automerge_team_mapping.yaml)' in markdown) == (category != 'build')
 

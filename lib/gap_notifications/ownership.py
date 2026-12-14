@@ -5,34 +5,46 @@ import requests
 from lib.gap_component_map import normalize_component_name
 from lib.gap_notifications.notify_tools import slack_ownership
 
-BASE = "https://gitlab.cee.redhat.com/wznoinsk/rhoai-monitoring/-/raw/main/data/"
+JIRA_BASE = "https://gitlab.cee.redhat.com/wznoinsk/rhoai-monitoring/-/raw/main/data/"
+SLACK_TEAMS_URL = ('https://api.github.com/repos/red-hat-data-services/'
+                   'rhods-devops-infra/contents/src/config/team-slack-handles.yaml?ref=main')
 REPOSITORY_URL = 'https://api.github.com/repos/red-hat-data-services/rhoai-ops/contents/config/automerge_team_mapping.yaml?ref=main'
 GITHUB_SOURCES = {
     'automerge_team_mapping.yaml': REPOSITORY_URL,
+    'team-slack-handles.yaml': SLACK_TEAMS_URL,
+}
+AUTHENTICATED_GITHUB_SOURCES = {
+    'automerge_team_mapping.yaml',
+    'team-slack-handles.yaml',
 }
 LIMIT = 1024 * 1024
 
 
 def fetch_mapping(name, *, ca_bundle=None, github_token=None):
     github_url = GITHUB_SOURCES.get(name)
+    authenticated = name in AUTHENTICATED_GITHUB_SOURCES
     options = {}
-    if github_url is not None:
+    if authenticated:
         if not isinstance(github_token, str) or not github_token.strip():
             raise ValueError("GitHub token required for repository ownership mapping")
-        # Explicit credentials go only to fixed API URLs, never GitLab or
-        # redirects. Do not reuse sessions between the two trust domains.
+        # Explicit credentials go only to the fixed repository mapping URL,
+        # never GitLab or the public Slack mapping. Do not reuse sessions
+        # between these trust domains.
         options['headers'] = {'Authorization': f'Bearer {github_token}',
                               'Accept': 'application/vnd.github.raw+json'}
     session = requests.Session()
     session.trust_env = False
     try:
-        with session.get(github_url if github_url is not None else BASE + name,
+        with session.get(github_url if github_url is not None else JIRA_BASE + name,
                          timeout=(5, 15), allow_redirects=False,
                          stream=True, verify=True if github_url is not None else (ca_bundle or True),
                          **options) as response:
             if response.status_code != 200:
-                raise ValueError("repository ownership mapping unavailable" if github_url is not None
-                                 else "ownership mapping unavailable")
+                if name == 'automerge_team_mapping.yaml':
+                    raise ValueError("repository ownership mapping unavailable")
+                if name == 'team-slack-handles.yaml':
+                    raise ValueError("Slack ownership mapping unavailable")
+                raise ValueError("ownership mapping unavailable")
             body = bytearray()
             for chunk in response.iter_content(8192):
                 body.extend(chunk)
@@ -128,7 +140,7 @@ class OwnershipPolicy:
     def load(cls, fetch=None, *, ca_bundle=None, github_token=None):
         fetch = fetch or (lambda name: fetch_mapping(name, ca_bundle=ca_bundle, github_token=github_token))
         jira = yaml.safe_load(fetch('konflux-to-jira-component-map.yaml'))
-        teams = yaml.safe_load(fetch('rhoai-component-data.yaml'))
+        teams = yaml.safe_load(fetch('team-slack-handles.yaml'))
         repositories = yaml.safe_load(fetch('automerge_team_mapping.yaml'))
         if not isinstance(repositories, dict):
             raise ValueError('invalid fetched repository ownership')

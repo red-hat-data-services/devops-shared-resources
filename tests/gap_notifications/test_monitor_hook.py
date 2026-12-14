@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import logging
 from dataclasses import replace
 import pytest
 from lib.gap_notifications.monitor_hook import NotificationConfig, notify_after_publish
@@ -109,17 +110,24 @@ def test_default_mapping_load_missing_github_token_isolated(hook, monkeypatch):
     original = ownership.fetch_mapping
     monkeypatch.setattr(ownership, 'fetch_mapping', fetch)
     tracking = {}
-    assert invoke(ownership_fetch=None, tracking=tracking)['error_type'] == 'ValueError'
-    assert tracking == {'status': 'unavailable'}
-    assert not calls and not jira.calls and not slack.calls
+    result = invoke(ownership_fetch=None, tracking=tracking)
+    assert result['status'] == 'settled'
+    assert tracking['rows'][PR][0]['jira_key'] == 'RHAI-1'
+    assert calls and jira.issues and slack.calls
 
 
-def test_mapping_failure_isolated_and_no_services(hook):
+def test_mapping_failure_isolated_does_not_block_delivery(hook, caplog):
     invoke, jira, slack, _, calls = hook
     def fail(name):
-        raise OSError('offline')
-    assert invoke(ownership_fetch=fail)['status'] == 'error'
-    assert not calls and not jira.calls and not slack.calls
+        raise OSError('SECRET offline detail')
+    with caplog.at_level(logging.WARNING, logger='lib.gap_notifications.monitor_hook'):
+        result = invoke(ownership_fetch=fail)
+    assert result['status'] == 'settled'
+    assert calls and jira.issues and slack.calls
+    assert [record.getMessage() for record in caplog.records] == [
+        'ownership mapping load failed: OSError'
+    ]
+    assert 'SECRET offline detail' not in caplog.text
 
 
 @pytest.mark.parametrize('mode,dry_run', [('disabled', False), ('write', True)])
