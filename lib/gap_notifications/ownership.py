@@ -6,8 +6,8 @@ from lib.gap_component_map import normalize_component_name
 from lib.gap_notifications.notify_tools import slack_ownership
 
 JIRA_BASE = "https://gitlab.cee.redhat.com/wznoinsk/rhoai-monitoring/-/raw/main/data/"
-SLACK_TEAMS_URL = ('https://raw.githubusercontent.com/red-hat-data-services/'
-                   'rhods-devops-infra/main/src/config/team-slack-handles.yaml')
+SLACK_TEAMS_URL = ('https://api.github.com/repos/red-hat-data-services/'
+                   'rhods-devops-infra/contents/src/config/team-slack-handles.yaml?ref=main')
 REPOSITORY_URL = 'https://api.github.com/repos/red-hat-data-services/rhoai-ops/contents/config/automerge_team_mapping.yaml?ref=main'
 GITHUB_SOURCES = {
     'automerge_team_mapping.yaml': REPOSITORY_URL,
@@ -15,6 +15,7 @@ GITHUB_SOURCES = {
 }
 AUTHENTICATED_GITHUB_SOURCES = {
     'automerge_team_mapping.yaml',
+    'team-slack-handles.yaml',
 }
 LIMIT = 1024 * 1024
 

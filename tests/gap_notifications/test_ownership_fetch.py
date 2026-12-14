@@ -35,12 +35,13 @@ def test_mapping_transport(monkeypatch, status, body, ca, error):
 
 
 @pytest.mark.parametrize('token', [None, '', '   '])
-def test_private_mapping_requires_explicit_token_before_network(monkeypatch, token):
+@pytest.mark.parametrize('name', ['automerge_team_mapping.yaml', 'team-slack-handles.yaml'])
+def test_private_mapping_requires_explicit_token_before_network(monkeypatch, token, name):
     def session():
         pytest.fail('missing token must not start an anonymous request')
     monkeypatch.setattr(ownership.requests, 'Session', session)
     with pytest.raises(ValueError, match='^GitHub token required for repository ownership mapping$'):
-        ownership.fetch_mapping('automerge_team_mapping.yaml', github_token=token)
+        ownership.fetch_mapping(name, github_token=token)
 
 
 def test_default_loader_forwards_explicit_ca_and_token(monkeypatch):
@@ -58,7 +59,7 @@ def test_default_loader_forwards_explicit_ca_and_token(monkeypatch):
                      'automerge_team_mapping.yaml')]
 
 
-def test_slack_mapping_uses_public_github_without_ca_override(monkeypatch):
+def test_slack_mapping_uses_authenticated_github_api(monkeypatch):
     class Response:
         status_code = 200
         def __enter__(self): return self
@@ -72,7 +73,9 @@ def test_slack_mapping_uses_public_github_without_ca_override(monkeypatch):
             assert self.trust_env is False
             assert url == ownership.SLACK_TEAMS_URL
             assert kwargs == dict(timeout=(5, 15), allow_redirects=False,
-                                  stream=True, verify=True)
+                                  stream=True, verify=True,
+                                  headers={'Authorization': 'Bearer fake-github-token',
+                                           'Accept': 'application/vnd.github.raw+json'})
             return Response()
         def close(self): self.closed = True
     session = Session()
