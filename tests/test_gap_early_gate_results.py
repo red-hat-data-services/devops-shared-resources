@@ -425,7 +425,7 @@ def test_decide_noop_when_eg_already_terminal() -> None:
         "promotion-gates": [
             {"id": "component-builds", "required": True, "status": "success"},
             {"id": "early-gate-build", "required": True, "status": "success"},
-            {"id": "early-gate-test", "required": False, "status": "success"},
+            {"id": "early-gate-test", "required": True, "status": "success"},
         ]
     }
     overall, reason, _ = eg.decide_overall_from_comments(
@@ -1269,7 +1269,7 @@ def test_failed_eg_can_recover_after_a_successful_rerun():
     payload = {"promotion-gates": [
         {"id": "component-builds", "status": "success", "required": True},
         {"id": "early-gate-build", "status": "failure", "required": True},
-        {"id": "early-gate-test", "status": "failure", "required": False},
+        {"id": "early-gate-test", "status": "failure", "required": True},
     ]}
     outcome, _, _ = eg.decide_overall_from_comments(
         payload=payload, eg_already_concluded=True,
@@ -1292,6 +1292,7 @@ def test_decide_overall_success_when_eg_fails_but_not_required() -> None:
     # Override both gates to not required for this scenario.
     eg.ensure_promotion_gates(payload)
     set_gate_required(payload, "early-gate-build", False)
+    set_gate_required(payload, "early-gate-test", False)
     overall, reason, snap = eg.decide_overall_from_comments(
         comments=[
             _bot_comment(FAILED_BARE_MARKER, cid=9),
