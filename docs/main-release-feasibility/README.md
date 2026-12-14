@@ -29,7 +29,7 @@ excluded-file restoration. Its existing exit-status/error handling is retained.
 Dry-run mode suppresses every push. There are no snapshot or Python merge helpers.
 
 The workflow is thin wiring: checkout, authentication, one preparation call, and
-the action matrix. The ruleset controls which repositories and target branches
+the action matrix, and a final verdict call. The ruleset controls which repositories and target branches
 run it; there is no scope check in the script or workflow steps.
 
 ## Input preparation script
@@ -55,6 +55,13 @@ exits nonzero, failing setup and the required workflow rather than successfully
 skipping the check. Error outputs are `check=false` and an empty matrix, so no
 release jobs are scheduled. No active releases with automerge enabled still
 produces `check=false` and an empty matrix with a successful exit.
+
+The `Main-to-release feasibility verdict` job runs with `if: always()` after setup
+and the matrix. It calls `scripts/main_release_feasibility_verdict.py`: failed or
+skipped setup fails; successful setup with no active releases passes as not
+applicable; requested release checks pass only if the entire matrix succeeds.
+Missing or unexpected outputs fail closed. GAP requires this explicit verdict,
+while retaining strict per-job checks for older workflow runs without it.
 
 Python and PyYAML (included in `requirements.txt`) are required. The script reads
 the supplied files directly, independent of its working directory. It does not

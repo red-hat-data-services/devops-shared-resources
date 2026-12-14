@@ -100,8 +100,9 @@ def test_config_loader_preserves_yaml12_flags_without_changing_global_loader():
 
 
 @pytest.mark.parametrize("mappings", [[], [_mapping(), _mapping()]])
-def test_missing_or_duplicate_mapping_fails(tmp_path, mappings):
-    result, values = _select(tmp_path, mappings, ["rhoai-3.6"])
+@pytest.mark.parametrize("releases", [["rhoai-3.6"], []])
+def test_missing_or_duplicate_mapping_fails(tmp_path, mappings, releases):
+    result, values = _select(tmp_path, mappings, releases)
     assert result.returncode != 0
     assert "Expected one release source-map entry" in result.stderr
     assert values["check"] == "false"

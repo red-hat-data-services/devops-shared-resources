@@ -46,6 +46,7 @@ KONFLUX_P02_CHECK_PREFIX = "konflux internal p02"
 FEASIBILITY_WORKFLOW_NAME = "Main-to-release feasibility"
 FEASIBILITY_WORKFLOW_FILE = "main-release-feasibility.yml"
 FEASIBILITY_SETUP_JOB = "Select release sync inputs"
+FEASIBILITY_VERDICT_JOB = "Main-to-release feasibility verdict"
 FEASIBILITY_APP_SLUG = "github-actions"
 
 logger = logging.getLogger(__name__)
@@ -381,15 +382,16 @@ def select_feasibility_checks(
     *,
     app_slug: str = FEASIBILITY_APP_SLUG,
 ) -> list[ExpectedCheck]:
-    """Require the setup job and every job in a discovered feasibility run.
+    """Require the explicit verdict, or all jobs for older workflows.
 
-    One successful release-matrix job is not enough: each job in that run
-    becomes its own expected check. An undiscovered run, or a run whose job
-    inventory is still empty, does not collapse to the setup job. Callers
-    treat that empty selection as unresolved.
+    The verdict validates setup and the entire matrix, including intentional
+    no-release skips. Older workflows retain strict per-job evaluation.
+    An undiscovered run or empty inventory remains unresolved.
     """
     if run.query_error or not run.found or not run.jobs:
         return []
+    if any(job.name == FEASIBILITY_VERDICT_JOB for job in run.jobs):
+        return [_feasibility_expected(FEASIBILITY_VERDICT_JOB, app_slug)]
     setup = _feasibility_expected(FEASIBILITY_SETUP_JOB, app_slug)
     checks = [_feasibility_expected(job.name, app_slug) for job in run.jobs]
     if not any(item.key == FEASIBILITY_SETUP_JOB for item in checks):
