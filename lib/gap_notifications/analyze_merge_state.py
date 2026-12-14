@@ -2,6 +2,8 @@
 import copy
 import re
 
+from lib.gap_notifications.merge_receipts import feasibility_jobs_succeeded
+
 from lib.gap_notifications.analyze_leader_state import (
     ObservationCollectionError, _creator_streams, _resolve_creator_stream,
     _parse_pr_url, _observation_id, collect_build_observations,
@@ -60,7 +62,7 @@ def collect_merge_observations(state, *, environment, leader_url, state_url):
                     execution_valid and facts.get("run-head-sha") == receipt.get("head-sha")
                     and facts.get("workflow-status") == "completed"
                     and facts.get("conclusion") == "success" and findings and checks and jobs
-                    and all(j.get("status") == "completed" and j.get("conclusion") == "success" for j in jobs)
+                    and feasibility_jobs_succeeded(jobs)
                     and len(findings) == len(checks)
                     and all(f.get("outcome") == "pass" for f in findings)
                     and all(c.get("head-sha") == receipt.get("head-sha")
