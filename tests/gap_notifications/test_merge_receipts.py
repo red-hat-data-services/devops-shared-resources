@@ -41,6 +41,82 @@ def receipt(status="success", **changes):
     return bind_receipt(make_receipt(p, now=NOW, feasibility=run, gate=gate, checks=[check]), p)
 
 
+def verdict_receipt(verdict="success", *, matrix="skipped"):
+    from lib.gap_check_selection import FEASIBILITY_SETUP_JOB, FEASIBILITY_VERDICT_JOB
+    p = pr()
+    jobs = (
+        WorkflowJob(FEASIBILITY_SETUP_JOB, "completed", "success", None, None),
+        WorkflowJob(FEASIBILITY_VERDICT_JOB, "completed", verdict, None, None),
+        WorkflowJob("main-release-feasibility (release)", "completed", matrix, None, None),
+    )
+    run = FeasibilityRun(True, "completed", "success", SHA, jobs, run_id=123,
+                         attempt=4, source_head_sha=SHA)
+    check = CheckRun(4, FEASIBILITY_VERDICT_JOB, "completed", verdict, SHA,
+                     None, None, None, "github-actions", 1, None)
+    # A claimed pass must still be validated against the job/check evidence.
+    gate = GateResult("pass", (CheckFinding(FEASIBILITY_VERDICT_JOB, "pass", "display",
+                      revision=SHA, status="completed", conclusion=verdict),), False, None)
+    return bind_receipt(make_receipt(p, now=NOW, feasibility=run, gate=gate, checks=[check]), p)
+
+
+def test_successful_verdict_with_skipped_matrix_recovers():
+    r = verdict_receipt()
+    assert r["feasibility"]["status"] == "success"
+    assert r["feasibility"]["jobs"][-1]["conclusion"] == "skipped"
+    assert collect(r)[1]["status"] == "success"
+
+
+@pytest.mark.parametrize("verdict", ["failure", "skipped", "cancelled", None])
+def test_unsuccessful_verdict_never_recovers(verdict):
+    r = verdict_receipt(verdict)
+    assert r["feasibility"]["status"] == "unknown"
+    r["feasibility"]["status"] = "success"
+    assert collect(r)[1]["status"] == "unknown"
+
+
+@pytest.mark.parametrize("change", ["missing-check", "failed-check", "pending-job", "wrong-head", "query-error"])
+def test_verdict_recovery_still_requires_complete_current_head_evidence(change):
+    r = verdict_receipt()
+    f = r["feasibility"]
+    if change == "missing-check":
+        f["checks"] = []
+    elif change == "failed-check":
+        f["checks"][0]["conclusion"] = "failure"
+    elif change == "pending-job":
+        f["jobs"][1]["status"] = "in_progress"
+    elif change == "wrong-head":
+        f["run-head-sha"] = "c" * 40
+    else:
+        f["query-error"] = True
+    assert collect(r)[1]["status"] == "unknown"
+
+
+@pytest.mark.parametrize("conclusion", ["skipped", "failure", "cancelled", None])
+def test_legacy_jobs_remain_strict_without_verdict(conclusion):
+    r = receipt()
+    r["feasibility"]["jobs"].append(
+        {"name": "legacy matrix", "status": "completed", "conclusion": conclusion})
+    assert collect(r)[1]["status"] == "unknown"
+
+
+def test_verdict_recovery_closes_jira_and_replies_once(tmp_path):
+    from gap_notification_fakes import Jira, Slack
+    from lib.gap_notifications.dispatch_incidents import Dispatcher, Ledger
+    jira, slack = Jira(), Slack()
+    dispatcher = Dispatcher(Ledger(str(tmp_path / "journal.json")), jira, slack,
+                            trial_id="verdict-recovery", transition_id="41")
+    dispatcher.run([collect(receipt("failure"))[1]])
+    assert not jira.closed("RHAI-1")
+    root = jira.properties["RHAI-1"]["delivery"]["root"]
+    recovery = collect(verdict_receipt())[1]
+    dispatcher.run([recovery])
+    assert jira.closed("RHAI-1")
+    assert len(slack.calls) == 2
+    assert slack.calls[-1][1]["thread_ts"] == root["ts"]
+    dispatcher.run([recovery])
+    assert len(slack.calls) == 2
+
+
 def payload(r):
     s = state(expected_components=[], runs=[])
     s["pull-requests"][0].update({"head-sha": SHA, "merge-observations": r})
