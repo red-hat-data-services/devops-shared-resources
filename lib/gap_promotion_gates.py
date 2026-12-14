@@ -6,8 +6,8 @@ that still want a single string (logs / MonitorResult) should use
 ``derive_legacy_overall_status`` — do not write it back.
 
 Child approval requires successful component builds, a successful Early Gate
-build (required), and Early Gate tests to at least execute (conclude).  EG test
-success is not required — a failed test is informational as long as it ran.
+build, and successful Early Gate tests.  All three gates (component builds,
+EG build, EG tests) must succeed for child merge approval.
 Failed batches remain active until replaced by a verified newer Leader.
 """
 
@@ -67,7 +67,7 @@ DEFAULT_PROMOTION_GATES: tuple[dict[str, Any], ...] = (
     },
     {
         "id": GATE_EARLY_GATE_TEST,
-        "required": False,
+        "required": True,
         "status": GATE_STATUS_PENDING,
     },
 )
@@ -200,8 +200,8 @@ def mark_eg_test_skipped_after_build_failure(payload: dict[str, Any]) -> bool:
 def children_ready_for_success_status(payload: dict[str, Any]) -> bool:
     """Approve children only after the batch and Early Gate conclude.
 
-    EG build must pass (required).  EG test must conclude (execute) but need
-    not pass.  Each gate is checked individually: required gates must succeed;
+    EG build must pass (required).  EG test must pass (required).
+    Each gate is checked individually: required gates must succeed;
     non-required gates only need to conclude.
 
     - EG pending → False  (wait for EG to run)

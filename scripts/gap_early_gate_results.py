@@ -89,10 +89,10 @@ _run_gh = gpm._run_gh
 
 # Child check descriptions after both EG build + test are terminal (phase-1).
 CHILD_EG_SUCCESS_DESCRIPTION = (
-    "GAP: EG build passed, tests executed — cleared for auto-merge"
+    "GAP: EG build+tests passed — cleared for auto-merge"
 )
 CHILD_EG_FAILURE_DESCRIPTION = (
-    "GAP: EG build failed — merge blocked"
+    "GAP: EG build/tests failed — merge blocked"
 )
 
 # HTML markers used by rhods-ci-bot terminal EG reports.

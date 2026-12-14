@@ -45,7 +45,7 @@ def test_ensure_creates_defaults() -> None:
     assert all(g["status"] == GATE_STATUS_PENDING for g in gates)
     assert get_gate_required(payload, GATE_COMPONENT_BUILDS) is True
     assert get_gate_required(payload, GATE_EARLY_GATE_BUILD) is True
-    assert get_gate_required(payload, GATE_EARLY_GATE_TEST) is False
+    assert get_gate_required(payload, GATE_EARLY_GATE_TEST) is True
     assert payload["promotion-gates"] == gates
 
 
@@ -258,8 +258,9 @@ def test_migrate_legacy_failure_with_eg_terminal_keeps_builds_success() -> None:
 def test_derive_legacy_overall_status_matrix() -> None:
     # EG not required: must still wait for EG to conclude.
     payload: dict = {}
-    # Override EG build to not required for this "both not required" section.
+    # Override both EG gates to not required for this "both not required" section.
     set_gate_required(payload, GATE_EARLY_GATE_BUILD, False)
+    set_gate_required(payload, GATE_EARLY_GATE_TEST, False)
     assert derive_legacy_overall_status(payload) is None
 
     set_gate_status(payload, GATE_COMPONENT_BUILDS, GATE_STATUS_FAILURE)
@@ -304,8 +305,9 @@ def test_children_ready_when_eg_not_required_and_failed() -> None:
     """When neither EG gate is required, component-builds success alone suffices."""
     payload: dict = {}
     set_gate_status(payload, GATE_COMPONENT_BUILDS, GATE_STATUS_SUCCESS)
-    # Override EG build to not required for this scenario.
+    # Override both EG gates to not required for this scenario.
     set_gate_required(payload, GATE_EARLY_GATE_BUILD, False)
+    set_gate_required(payload, GATE_EARLY_GATE_TEST, False)
     set_gate_status(payload, GATE_EARLY_GATE_BUILD, GATE_STATUS_FAILURE)
     set_gate_status(payload, GATE_EARLY_GATE_TEST, GATE_STATUS_FAILURE)
     assert get_gate_required(payload, GATE_EARLY_GATE_BUILD) is False
@@ -317,8 +319,9 @@ def test_children_ready_eg_not_required_pending() -> None:
     """With EG not required but not concluded, children must wait (PR #172 fix)."""
     payload: dict = {}
     set_gate_status(payload, GATE_COMPONENT_BUILDS, GATE_STATUS_SUCCESS)
-    # Override EG build to not required for this scenario.
+    # Override both EG gates to not required for this scenario.
     set_gate_required(payload, GATE_EARLY_GATE_BUILD, False)
+    set_gate_required(payload, GATE_EARLY_GATE_TEST, False)
     # EG must conclude before children are released, even when not required.
     assert children_ready_for_success_status(payload) is False
 
@@ -342,7 +345,7 @@ class TestChildrenReadyBehaviorMatrix:
     """Full behavior matrix for children_ready_for_success_status.
 
     Covers every combination of EG pending/concluded × required/not-required.
-    With the new defaults: EG build is required, EG test is not.
+    With the new defaults: EG build and EG test are both required.
     """
 
     @staticmethod
@@ -351,7 +354,7 @@ class TestChildrenReadyBehaviorMatrix:
         eg_build: str = GATE_STATUS_PENDING,
         eg_test: str = GATE_STATUS_PENDING,
         eg_build_required: bool = True,
-        eg_test_required: bool = False,
+        eg_test_required: bool = True,
     ) -> dict:
         p: dict = {}
         set_gate_status(p, GATE_COMPONENT_BUILDS, builds)
@@ -361,7 +364,7 @@ class TestChildrenReadyBehaviorMatrix:
         set_gate_required(p, GATE_EARLY_GATE_TEST, eg_test_required)
         return p
 
-    # --- New behavior matrix (EG build required, test not required) ---
+    # --- New behavior matrix (EG build and test both required) ---
 
     # Scenario 1: EG build passed + test passed → RELEASE ✅
     def test_eg_build_pass_test_pass_releases(self) -> None:
@@ -372,14 +375,25 @@ class TestChildrenReadyBehaviorMatrix:
         )
         assert children_ready_for_success_status(payload) is True
 
-    # Scenario 2: EG build passed + test failed → RELEASE ✅ (test only needs to execute)
+    # Scenario 2: EG build passed + test failed → BLOCK ❌ (test is required)
     def test_eg_build_pass_test_fail_releases(self) -> None:
-        """EG build passed + test failed → release (test only needs to execute)."""
+        """EG build passed + test failed → block (test is required)."""
         payload = self._payload(
             eg_build=GATE_STATUS_SUCCESS,
             eg_test=GATE_STATUS_FAILURE,
         )
-        assert children_ready_for_success_status(payload) is True
+        assert children_ready_for_success_status(payload) is False
+
+    # Scenario 2b: EG build passed + test failed + both required → BLOCK ❌
+    def test_eg_build_pass_test_fail_blocks_when_required(self) -> None:
+        """EG build success + test failure + both required → blocks."""
+        payload = self._payload(
+            eg_build=GATE_STATUS_SUCCESS,
+            eg_test=GATE_STATUS_FAILURE,
+            eg_build_required=True,
+            eg_test_required=True,
+        )
+        assert children_ready_for_success_status(payload) is False
 
     # Scenario 3: EG build failed + test not run → BLOCK ❌
     def test_eg_build_fail_test_not_run_blocks(self) -> None:
@@ -492,7 +506,7 @@ class TestDeriveLegacyOverallStatusBehaviorMatrix:
     """Full behavior matrix for derive_legacy_overall_status.
 
     Mirrors the children_ready matrix for the legacy status string derivation.
-    With the new defaults: EG build is required, EG test is not.
+    With the new defaults: EG build and EG test are both required.
     """
 
     @staticmethod
@@ -501,7 +515,7 @@ class TestDeriveLegacyOverallStatusBehaviorMatrix:
         eg_build: str = GATE_STATUS_PENDING,
         eg_test: str = GATE_STATUS_PENDING,
         eg_build_required: bool = True,
-        eg_test_required: bool = False,
+        eg_test_required: bool = True,
     ) -> dict:
         p: dict = {}
         set_gate_status(p, GATE_COMPONENT_BUILDS, builds)
@@ -519,7 +533,7 @@ class TestDeriveLegacyOverallStatusBehaviorMatrix:
         payload = self._payload(builds=GATE_STATUS_FAILURE)
         assert derive_legacy_overall_status(payload) == "failure"
 
-    # --- New behavior matrix (EG build required, test not required) ---
+    # --- New behavior matrix (EG build and test both required) ---
 
     # Scenario 1: EG build passed + test passed → success
     def test_eg_build_pass_test_pass_success(self) -> None:
@@ -529,13 +543,13 @@ class TestDeriveLegacyOverallStatusBehaviorMatrix:
         )
         assert derive_legacy_overall_status(payload) == "success"
 
-    # Scenario 2: EG build passed + test failed → success (test only needs to execute)
+    # Scenario 2: EG build passed + test failed → failure (test is required)
     def test_eg_build_pass_test_fail_success(self) -> None:
         payload = self._payload(
             eg_build=GATE_STATUS_SUCCESS,
             eg_test=GATE_STATUS_FAILURE,
         )
-        assert derive_legacy_overall_status(payload) == "success"
+        assert derive_legacy_overall_status(payload) == "failure"
 
     # Scenario 3: EG build failed + test not run → failure
     def test_eg_build_fail_test_not_run_failure(self) -> None:
@@ -642,8 +656,9 @@ class TestPR172RegressionScenario:
         """Exact PR #172 scenario: EG not concluded, gates not required."""
         payload: dict = {}
         set_gate_status(payload, GATE_COMPONENT_BUILDS, GATE_STATUS_SUCCESS)
-        # Override EG build to not required for this "both not required" scenario.
+        # Override both EG gates to not required for this "both not required" scenario.
         set_gate_required(payload, GATE_EARLY_GATE_BUILD, False)
+        set_gate_required(payload, GATE_EARLY_GATE_TEST, False)
         assert get_gate_required(payload, GATE_EARLY_GATE_BUILD) is False
         assert get_gate_required(payload, GATE_EARLY_GATE_TEST) is False
         assert get_gate_status(payload, GATE_EARLY_GATE_BUILD) == GATE_STATUS_PENDING
@@ -672,8 +687,9 @@ class TestPR172RegressionScenario:
         """EG failure is informational when not required → children still released."""
         payload: dict = {}
         set_gate_status(payload, GATE_COMPONENT_BUILDS, GATE_STATUS_SUCCESS)
-        # Override EG build to not required for this scenario.
+        # Override both EG gates to not required for this scenario.
         set_gate_required(payload, GATE_EARLY_GATE_BUILD, False)
+        set_gate_required(payload, GATE_EARLY_GATE_TEST, False)
         set_gate_status(payload, GATE_EARLY_GATE_BUILD, GATE_STATUS_FAILURE)
         # EG build failure → pair concluded (test never starts).
         assert children_ready_for_success_status(payload) is True
@@ -737,8 +753,9 @@ class TestShouldDeferChildSuccessStatusIntegration:
         payload = self._payload(
             eg_build=GATE_STATUS_FAILURE,
         )
-        # Override EG build to not required for this scenario.
+        # Override both EG gates to not required for this scenario.
         set_gate_required(payload, GATE_EARLY_GATE_BUILD, False)
+        set_gate_required(payload, GATE_EARLY_GATE_TEST, False)
         # EG build failure → pair concluded → not required → children ready.
         assert should_defer_child_success_status(
             pr_status="success",
@@ -865,8 +882,9 @@ class TestEndToEndMonitorCycleSimulation:
         payload = self._fresh_payload()
         apply_component_builds_from_children(payload)
 
-        # Override EG build to not required for this scenario.
+        # Override both EG gates to not required for this scenario.
         set_gate_required(payload, GATE_EARLY_GATE_BUILD, False)
+        set_gate_required(payload, GATE_EARLY_GATE_TEST, False)
 
         # Simulate EG build failure (tests never start).
         set_gate_status(payload, GATE_EARLY_GATE_BUILD, GATE_STATUS_FAILURE)
@@ -958,8 +976,9 @@ class TestDecideOverallFromCommentsIntegration:
             ],
         }
         set_gate_status(payload, GATE_COMPONENT_BUILDS, GATE_STATUS_SUCCESS)
-        # Override EG build to not required for this scenario.
+        # Override both EG gates to not required for this scenario.
         set_gate_required(payload, GATE_EARLY_GATE_BUILD, False)
+        set_gate_required(payload, GATE_EARLY_GATE_TEST, False)
 
         # Simulate EG build failed from comment/label.
         overall, reason, snap = decide_overall_from_comments(
