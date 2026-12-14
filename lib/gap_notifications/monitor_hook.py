@@ -153,8 +153,8 @@ def notify_after_publish(payload, *, accepted_urls, config=None, leader_url=None
                 ownership_options['github_token'] = environ.get('GH_TOKEN') or environ.get('GITHUB_TOKEN')
             try:
                 ownership = OwnershipPolicy.load(ownership_fetch, **ownership_options) if observations else None
-            except Exception:
-                _logger.warning("ownership mapping load failed", exc_info=True)
+            except Exception as exc:
+                _logger.warning("ownership mapping load failed: %s", type(exc).__name__)
                 ownership = None
         counts = {
             s: sum(
