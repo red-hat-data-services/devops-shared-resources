@@ -87,3 +87,24 @@ jobs:
           merge_args: ${{ matrix.merge_args }}
           spawn_logs: ${{ matrix.spawn_logs }}
           dry_run: ${{ matrix.dry_run }}
+
+  verdict:
+    name: Main-to-release feasibility verdict
+    needs: [setup, main-release-feasibility]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout shared resources
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          repository: red-hat-data-services/devops-shared-resources
+          ref: ${{ github.workflow_sha }}
+          path: shared-resources
+          persist-credentials: false
+
+      - name: Report feasibility verdict
+        env:
+          SETUP_RESULT: ${{ needs.setup.result }}
+          CHECK_RELEASES: ${{ needs.setup.outputs.check }}
+          MATRIX_RESULT: ${{ needs.main-release-feasibility.result }}
+        run: python3 shared-resources/scripts/main_release_feasibility_verdict.py

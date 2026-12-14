@@ -6,7 +6,13 @@ Read leader `state.json`, evaluate each child PR, post commit statuses via
 Stage 2 requires two gates before a repository PR can pass:
 
 - every component build selected from that repository's `.tekton` PipelineRuns
-- every job in the main-to-release feasibility workflow
+- the explicit `Main-to-release feasibility verdict` job (every job for older
+  workflows without that verdict)
+
+The verdict requires successful configuration validation and all requested release
+merge dry runs. With valid configuration and no active releases, it succeeds as
+not applicable even though the matrix is skipped. Skips are not accepted globally;
+a skipped verdict still fails.
 
 Component builds are restricted to the repository-scoped allowlist in
 [component_repo_map.json](https://github.com/red-hat-data-services/konflux-central/blob/main/config/component_repo_map.json).
