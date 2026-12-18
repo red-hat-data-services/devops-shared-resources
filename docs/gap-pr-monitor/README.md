@@ -16,8 +16,8 @@ a skipped verdict still fails.
 
 Component builds are restricted to the repository-scoped allowlist in
 [component_repo_map.json](https://github.com/red-hat-data-services/konflux-central/blob/main/config/component_repo_map.json).
-GAP uses the repository and component-name keys for allowlisting; the Quay image
-path values are informational, not used to select builds or resolve image paths.
+GAP uses the repository and component-name keys for allowlisting; the image path
+values are `IMAGE_FROM_TEKTON` placeholders, not used to select builds or resolve image paths.
 Early Gate's `resolve-group-configuration` task resolves actual image paths at
 runtime from the `output-image` parameter in each component repository's `.tekton`
 PipelineRun YAML.
