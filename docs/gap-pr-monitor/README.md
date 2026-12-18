@@ -16,6 +16,12 @@ a skipped verdict still fails.
 
 Component builds are restricted to the repository-scoped allowlist in
 [component_repo_map.json](https://github.com/red-hat-data-services/konflux-central/blob/main/config/component_repo_map.json).
+GAP uses the repository and component-name keys for allowlisting; the Quay image
+path values are informational, not used to select builds or resolve image paths.
+Early Gate's `resolve-group-configuration` task resolves actual image paths at
+runtime from the `output-image` parameter in each component repository's `.tekton`
+PipelineRun YAML.
+
 The monitor fetches one validated snapshot from `main` per Leader evaluation,
 including any head-change recheck. A fetch or validation error stops evaluation
 before state or commit statuses are updated.
