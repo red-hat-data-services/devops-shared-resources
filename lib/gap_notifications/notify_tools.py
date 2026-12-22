@@ -926,7 +926,7 @@ def category_labels(category):
     base = {"build": ["gap-build-failure"],
             "conflict": ["gap-sync-failure", "gap-merge-conflict"],
             "feasibility": ["gap-sync-failure", "gap-feasibility-failure"]}[category]
-    return base + ["no-autofix"]
+    return base + ["no-autofix", "promotion-gate"]
 
 
 def render_markdown(observation, *, discussion_url=None, metadata_url=None, jira_environment="stage", channel=None):
