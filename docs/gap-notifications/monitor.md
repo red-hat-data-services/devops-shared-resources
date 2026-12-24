@@ -56,7 +56,10 @@ contradiction detection is claimed when predecessor evidence is unavailable.
 Feasibility evidence retains workflow execution ID/attempt/reported head and selected
 mandatory checks before aggregate verdict priority can mask its outcome. Recovery
 requires a complete successful workflow and all mandatory checks explicitly successful
-on the current head. A mandatory completed `skipped` (or other non-success) conclusion
+on the current head. Workflows with a `Main-to-release feasibility verdict` job use
+that successful verdict to validate setup and the matrix, including intentional
+no-release matrix skips. Older workflows without this verdict still require every
+job to succeed. A mandatory completed `skipped` (or other non-success) conclusion
 is failure, unlike an unqueried conflict-short-circuit, which is unknown. Query errors
 are unknown even after gate timeout; authoritative missing/pending checks may fail at
 the existing six-hour deadline. Build success never resolves a merge incident.

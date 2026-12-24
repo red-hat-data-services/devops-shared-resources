@@ -1,6 +1,21 @@
 """Structured notification evidence; never an input to promotion verdicts."""
 from dataclasses import asdict
 
+from lib.gap_check_selection import FEASIBILITY_VERDICT_JOB
+
+
+def feasibility_jobs_succeeded(jobs):
+    """Trust the explicit verdict; legacy workflows require every job to pass.
+
+    The verdict validates setup and the matrix, including intentional skips.
+    Keep the complete inventory in receipts for diagnostics.
+    """
+    required = [job for job in jobs if job.get("name") == FEASIBILITY_VERDICT_JOB] or jobs
+    return bool(required) and all(
+        job.get("status") == "completed" and job.get("conclusion") == "success"
+        for job in required
+    )
+
 
 def conflict_status(pr):
     conflict = pr.mergeable == "CONFLICTING" or pr.merge_state_status in {"DIRTY", "CONFLICTING"}
@@ -36,7 +51,7 @@ def _make_receipt(pr, *, now, feasibility=None, gate=None, checks=(), query_erro
             and feasibility.head_sha == pr.head_sha
             and feasibility.source_head_sha == pr.head_sha
             and feasibility.status == "completed" and feasibility.conclusion == "success"
-            and all(job.status == "completed" and job.conclusion == "success" for job in feasibility.jobs)
+            and feasibility_jobs_succeeded([asdict(job) for job in feasibility.jobs])
         ):
             status = "unknown"
         if feasibility.head_sha != pr.head_sha:
